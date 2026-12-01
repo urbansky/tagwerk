@@ -4,13 +4,26 @@ import { idbGet, idbSet, current, adopt, onSaved } from './store.js';
 import { dayKey } from './day.js';
 import { decide, backupName, backupsToDelete } from './syncrules.js';
 
-export const supported = 'showDirectoryPicker' in window;
+export let supported = 'showDirectoryPicker' in window;
 const FILE = 'tagwerk.json', BACKUPS = 'backups', KEEP = 30;
 
 /**
  * state: 'unsupported' | 'none' (kein Ordner gewählt) | 'ok' | 'needs-permission' | 'error'
  */
-export const fs = { state: supported ? 'none' : 'unsupported', dir: null, name: null, lastWrite: null, backups: null, error: null, conflict: null };
+export const fs = { state: supported ? 'none' : 'unsupported', dir: null, name: null, path: null, lastWrite: null, backups: null, error: null, conflict: null };
+
+/**
+ * Statt der Ordnerauswahl des Browsers einen eigenen Zugang verwenden (Claude-Artifact-App).
+ * backend: { handle(path), ask(currentPath) → Pfad | null, load() → Pfad | null, save(path | null),
+ *            granted() → bool, request() → bool (Zugriff erfragen, nur aus einem Klick heraus) }
+ * Ohne backend: Ordner ganz abschalten (z. B. im Artifact, das nicht als App installiert ist).
+ */
+let backend = null;
+export function useBackend(b){
+  backend = b || null;
+  supported = !!b;
+  fs.state = supported ? 'none' : 'unsupported';
+}
 const listeners = [];
 /** fn(event) – event.reloaded = true, wenn Daten aus der Datei übernommen wurden */
 export const onFileStatus = fn => listeners.push(fn);
@@ -135,6 +148,15 @@ onSaved(rec => {
 /* ---------- Ordner wählen / Zugriff ---------- */
 export async function init(){
   if (!supported) { emit(); return; }
+  if (backend) {
+    if (!(await backend.granted())) { fs.state = 'needs-permission'; emit(); return; }   // nicht beim Start fragen, erst auf Klick
+    fs.state = 'none';
+    const path = await backend.load();
+    if (!path) { emit(); return; }
+    fs.dir = backend.handle(path); fs.name = fs.dir.name; fs.path = path;
+    await sync();
+    return;
+  }
   const h = await idbGet('dir').catch(() => null);
   if (!h) { emit(); return; }
   fs.dir = h; fs.name = h.name;
@@ -144,24 +166,36 @@ export async function init(){
 /** Öffnet die Ordnerauswahl. Gibt false zurück, wenn abgebrochen wurde. */
 export async function chooseFolder(){
   let h;
-  try { h = await window.showDirectoryPicker({ id: 'tagwerk', mode: 'readwrite', startIn: 'documents' }); }
-  catch (e) { if (e.name === 'AbortError') return false; throw e; }
+  if (backend) {
+    if (!(await backend.granted()) && !(await backend.request())) return false;
+    const path = await backend.ask(fs.path);
+    if (!path) return false;
+    h = backend.handle(path);
+    await h.getDirectoryHandle(BACKUPS, { create: true });   // legt den Ordner samt „backups“ an
+    await backend.save(path);
+    fs.path = path;
+  } else {
+    try { h = await window.showDirectoryPicker({ id: 'tagwerk', mode: 'readwrite', startIn: 'documents' }); }
+    catch (e) { if (e.name === 'AbortError') return false; throw e; }
+    await idbSet('dir', h);
+  }
   fs.dir = h; fs.name = h.name; fs.conflict = null; backupDay = null; fs.backups = null;
-  await idbSet('dir', h);
   await idbSet('sync', {});                 // neuer Ordner: noch nichts abgeglichen
   await sync();
   return true;
 }
 /** Zugriff erneuern – muss aus einem Klick heraus aufgerufen werden. */
 export async function renewPermission(){
+  if (backend) { if (await backend.request()) await init(); else { fs.state = 'needs-permission'; emit(); } return; }
   if (!fs.dir) return;
   const p = await fs.dir.requestPermission({ mode: 'readwrite' });
   if (p === 'granted') await sync(); else { fs.state = 'needs-permission'; emit(); }
 }
 /** Ordner nicht mehr verwenden (Daten bleiben im Browser und im Ordner erhalten). */
 export async function forgetFolder(){
-  await idbSet('dir', null); await idbSet('sync', {});
-  Object.assign(fs, { state: 'none', dir: null, name: null, lastWrite: null, backups: null, error: null, conflict: null });
+  if (backend) await backend.save(null); else await idbSet('dir', null);
+  await idbSet('sync', {});
+  Object.assign(fs, { state: 'none', dir: null, name: null, path: null, lastWrite: null, backups: null, error: null, conflict: null });
   emit();
 }
 /** Beim Zurückkehren ins Fenster: Hat sich die Datei geändert (z. B. über iCloud)? */

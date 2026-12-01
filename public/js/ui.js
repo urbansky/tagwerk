@@ -14,6 +14,7 @@ import { status, onStatus, load, scheduleSave, flush, requestPersist, acquireLoc
 import { fs, supported as fsSupported, onFileStatus, init as fsInit, chooseFolder, renewPermission, forgetFolder, resolveConflict, recheck } from './filesync.js';
 import { summarize } from './syncrules.js';
 import { canInstall, install, isApp, platform, onInstallChange, setBadge } from './pwa.js';
+import { host, isDesktopApp, installState, requestInstall, saveFile, suggestFolder } from './host.js';
 
 /* ---------- Icons ---------- */
 const RAYS = 'M12 2.4v2.3M12 19.3v2.3M2.4 12h2.3M19.3 12h2.3M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M5.2 18.8l1.6-1.6M17.2 6.8l1.6-1.6';
@@ -106,7 +107,9 @@ function storageChip(){
 function storageBanner(){
   if (status.readOnly) return '';
   if (fs.conflict) return `<div class="banner err">${I.folder}<div><b>Ordner und Browser haben unterschiedliche Stände.</b> Entscheide, welcher gelten soll – der andere wird gesichert.</div><button class="btn sm primary" data-act="fs-conflict">Ansehen</button></div>`;
-  if (fs.state === 'needs-permission') return `<div class="banner warn">${I.folder}<div><b>Tagwerk darf gerade nicht in deinen Ordner „${esc(fs.name)}“ schreiben.</b> Der Browser fragt nach einem Neustart manchmal erneut. Bis dahin wird nur im Browser gespeichert.</div><button class="btn sm primary" data-act="fs-renew">Zugriff erneuern</button></div>`;
+  if (fs.state === 'needs-permission') return isDesktopApp()
+    ? `<div class="banner warn">${I.folder}<div><b>Tagwerk braucht Zugriff auf deine Dateien, um im Speicherordner zu speichern.</b> Die App fragt nach jeder neuen Version erneut. Bis dahin wird nur in der App gespeichert.</div><button class="btn sm primary" data-act="fs-renew">Zugriff erlauben</button></div>`
+    : `<div class="banner warn">${I.folder}<div><b>Tagwerk darf gerade nicht in deinen Ordner „${esc(fs.name)}“ schreiben.</b> Der Browser fragt nach einem Neustart manchmal erneut. Bis dahin wird nur im Browser gespeichert.</div><button class="btn sm primary" data-act="fs-renew">Zugriff erneuern</button></div>`;
   if (fs.state === 'error') return `<div class="banner err">${I.folder}<div><b>Speichern im Ordner klappt gerade nicht.</b> ${esc(fs.error || '')}</div><button class="btn sm" data-act="storage">Speicherort …</button></div>`;
   if (fs.state === 'none' && S.projects.length) return `<div class="banner warn">${I.folder}<div><b>Deine Aufgaben liegen bisher nur in diesem Browser.</b> Wähle einen Ordner (z. B. in iCloud Drive) – Tagwerk speichert dort automatisch mit täglichen Sicherungen.</div><button class="btn sm primary" data-act="fs-choose">Ordner wählen</button></div>`;
   return '';
@@ -115,11 +118,14 @@ function renderStorage(){
   const s = fs.state;
   const row = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
   let body;
-  if (s === 'unsupported') body = `<p>Dieser Browser kann keine Dateien in einen Ordner schreiben. Das geht nur in Chrome, Edge, Brave oder Arc.</p><p class="muted">Deine Daten liegen in diesem Browser. Sichere sie regelmäßig über <b>Backup exportieren</b>.</p>`;
+  if (s === 'unsupported' && host.artifact) body = `<p>Hier im Artifact kann Tagwerk nicht in einen Ordner schreiben. Installiere es als App: Menü <b>⋯ → Als App installieren</b>. Die App speichert dann automatisch in einem Ordner deiner Wahl.</p><p class="muted">Bis dahin liegen deine Daten nur hier. Sichere sie regelmäßig über <b>Backup exportieren</b>.</p>`;
+  else if (s === 'unsupported') body = `<p>Dieser Browser kann keine Dateien in einen Ordner schreiben. Das geht nur in Chrome, Edge, Brave oder Arc.</p><p class="muted">Deine Daten liegen in diesem Browser. Sichere sie regelmäßig über <b>Backup exportieren</b>.</p>`;
   else if (s === 'none') body = `<p>Deine Aufgaben liegen bisher nur in diesem Browser. Wenn du einen Ordner wählst, schreibt Tagwerk jede Änderung automatisch in <code>tagwerk.json</code> und legt täglich eine Sicherung an.</p>
       <p class="muted">Tipp: Ein Ordner in iCloud Drive oder Dropbox ist zusätzlich in der Cloud gesichert. Wählst du einen Ordner, in dem schon eine <code>tagwerk.json</code> liegt, wird sie übernommen.</p>
       <button class="btn primary" data-act="fs-choose">${I.folder} Ordner wählen …</button>`;
-  else body = `${row('Ordner', esc(fs.name || '–'))}
+  else if (s === 'needs-permission' && isDesktopApp() && !fs.dir) body = `<p>Damit Tagwerk in einen Ordner schreiben kann, braucht die App Zugriff auf deine Dateien. Die Claude-App fragt danach einmal pro Version.</p>
+      <button class="btn primary" data-act="fs-renew">${I.folder} Zugriff erlauben</button>`;
+  else body = `${row('Ordner', esc(fs.path || fs.name || '–'))}
       ${row('Status', s === 'ok' ? (fs.conflict ? '⚠︎ Konflikt' : '✓ Speichert automatisch') : s === 'needs-permission' ? '⚠︎ Zugriff erneuern' : '⚠︎ Fehler')}
       ${row('Zuletzt in Datei geschrieben', fs.lastWrite ? when(fs.lastWrite) : '–')}
       ${row('Tägliche Sicherungen', fs.backups != null ? `${fs.backups} (die letzten 30 bleiben)` : 'im Unterordner „backups“')}
@@ -704,6 +710,10 @@ function renderHelp(){
 /** Anleitung je Gerät – Safari und Firefox haben keinen Installationsdialog, den Tagwerk aufrufen könnte */
 function installHow(){
   const steps = s => `<ol class="inst">${s.map(x => `<li>${x}</li>`).join('')}</ol>`;
+  if (host.artifact) return steps([
+      'Öffne Tagwerk in der <b>Claude-Desktop-App</b> (Mac oder Windows).',
+      'Wähle im Menü des Artifacts <b>Als App installieren</b>.'])
+    + '<p class="help-p">Dann hat Tagwerk ein eigenes Fenster, die Zahl der offenen Heute-Aufgaben am Dock-Icon, eine Menüleiste und speichert in einem Ordner deiner Wahl.</p>';
   switch (platform()) {
     case 'ios': return steps([
         'Tippe in der Leiste unten auf <b>⋯</b> und dann auf <b>Teilen</b> (ältere iOS-Versionen: direkt auf das Teilen-Symbol).',
@@ -737,6 +747,10 @@ function handleAction(href = location.href){
   const a = new URL(href).searchParams.get('action');
   if (!a) return;
   if (location.search) history.replaceState(null, '', location.pathname);
+  runAction(a);
+}
+/** Aktionen aus Dock-Menü (PWA) und Menüleiste (Claude-Artifact-App) */
+export function runAction(a){
   if (status.readOnly) return;
   if (a === 'plan') { if (S.ui.ov) closeOv(); openPlan(); }
   else if (a === 'new') {
@@ -744,6 +758,47 @@ function handleAction(href = location.href){
     const p = S.projects[0];
     if (p) addTask({ pid: p.id }); else openOv('import');
   }
+  else if (a === 'history' || a === 'storage') openOv(a);
+  else if (a === 'export') exportJSON();
+}
+
+/* ---------- Rückfragen im eigenen Dialog (im Claude-Artifact gibt es kein confirm/prompt) ---------- */
+/** Gibt true/false zurück – mit input den eingegebenen Text bzw. null bei Abbrechen. */
+function ask({ title, text = '', ok = 'OK', danger = false, input = null }){
+  return new Promise(resolve => {
+    $('#dlg')?.remove();
+    const el = document.createElement('div'); el.id = 'dlg';
+    el.innerHTML = `<div class="scrim"></div><div class="modal small" role="dialog" aria-modal="true" aria-labelledby="dlgTitle"><div class="m-head"><h2 id="dlgTitle">${esc(title)}</h2></div>
+      <form class="dlg-body">${text ? `<p>${text}</p>` : ''}${input ? `<input id="dlgIn" type="text" value="${esc(input.value || '')}" placeholder="${esc(input.placeholder || '')}" autocomplete="off" spellcheck="false">` : ''}
+        <div class="dlg-acts"><button type="button" class="btn" id="dlgNo">Abbrechen</button><button type="submit" class="btn ${danger ? 'danger' : 'primary'}" id="dlgOk">${esc(ok)}</button></div></form></div>`;
+    document.body.appendChild(el);
+    const field = $('#dlgIn');
+    const done = v => { el.remove(); resolve(v); };
+    const cancel = () => done(input ? null : false);
+    el.querySelector('form').addEventListener('submit', e => { e.preventDefault(); done(input ? field.value : true); });
+    $('#dlgNo').addEventListener('click', cancel);
+    el.querySelector('.scrim').addEventListener('click', cancel);
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } });
+    if (field) { field.focus(); field.select(); } else $('#dlgOk').focus();
+  });
+}
+/** Speicherordner als Pfad abfragen (Claude-Artifact-App – dort gibt es keine Ordnerauswahl) */
+export async function askFolder(current){
+  const path = await ask({
+    title: 'Speicherordner',
+    text: 'In diesen Ordner schreibt Tagwerk <code>tagwerk.json</code> und jeden Tag eine Sicherung. Liegt dort schon eine <code>tagwerk.json</code>, wird sie übernommen. <span class="muted">„~“ steht für deinen Benutzerordner.</span>',
+    ok: 'Ordner verwenden',
+    input: { value: current || await suggestFolder(), placeholder: '~/Documents/Tagwerk' },
+  });
+  return path && path.trim() ? path.trim() : null;
+}
+/** Im Claude-Artifact: über die Claude-Desktop-App installieren */
+async function installArtifact(){
+  const st = await installState();
+  if (st === 'available') {
+    const r = await requestInstall();
+    if (r === 'installed') toast('Tagwerk wird als App installiert');
+  } else openOv('install');
 }
 
 /* ---------- Events ---------- */
@@ -753,7 +808,7 @@ document.addEventListener('click', e => {
   const rowEl = e.target.closest('#app [data-row]');
   if (rowEl && !(S.editing && S.editing === rowEl.dataset.row)) S.focus = rowEl.dataset.row;
   // Klick neben die Aufgaben hebt die Auswahl auf – wie Esc (Dialoge und Hinweise ausgenommen)
-  const unfocus = !rowEl && S.focus && !e.target.closest('#ov, #toast');
+  const unfocus = !rowEl && S.focus && !e.target.closest('#ov, #toast, #dlg');
   if (unfocus) S.focus = null;
   if (!a) { if (S.ui.menu) { S.ui.menu = false; render(); } else if (rowEl || unfocus) render(); return; }
   const d = a.dataset, act = d.act;
@@ -763,10 +818,10 @@ document.addEventListener('click', e => {
     case 'p-edit': S.ui.pedit = d.id; render(); return;
     case 'p-del': { const p = S.projects.find(x => x.id === d.id); const el = a.closest('.project'); if (el) { el.style.transition = 'opacity .18s ease, transform .18s ease'; el.style.opacity = '0'; el.style.transform = 'translateX(-12px)'; } setTimeout(() => { deleteWithUndo(p.id); render(); }, el ? 180 : 0); return; }
     case 'storage': openOv('storage'); return;
-    case 'install': if (canInstall()) { S.ui.menu = false; render(); install(); } else openOv('install'); return;
+    case 'install': if (host.artifact) { S.ui.menu = false; render(); installArtifact(); return; } if (canInstall()) { S.ui.menu = false; render(); install(); } else openOv('install'); return;
     case 'fs-choose': fsAction(chooseFolder); return;
     case 'fs-renew': fsAction(renewPermission); return;
-    case 'fs-forget': if (confirm(`Ordner „${fs.name}“ nicht mehr verwenden? Die Dateien darin bleiben erhalten, Tagwerk schreibt nur nicht mehr hinein.`)) fsAction(forgetFolder); return;
+    case 'fs-forget': ask({ title: `Ordner „${fs.name}“ nicht mehr verwenden?`, text: 'Die Dateien darin bleiben erhalten, Tagwerk schreibt nur nicht mehr hinein.', ok: 'Nicht mehr verwenden', danger: true }).then(ok => { if (ok) fsAction(forgetFolder); }); return;
     case 'fs-conflict': openOv('conflict'); return;
     case 'fs-use-file': fsAction(() => resolveConflict('file')); return;
     case 'fs-use-local': fsAction(() => resolveConflict('local')); return;
@@ -780,7 +835,7 @@ document.addEventListener('click', e => {
     case 'add': addTask({ pid: d.pid, sid: d.sid }); return;
     case 'add-sec': addSection(d.pid); return;
     case 'menu': S.ui.menu = !S.ui.menu; render(); return;
-    case 'newproject': { const name = prompt('Name des neuen Projekts'); if (name && name.trim()) { const p = newProject(name.trim()); const t = newTask(); p.items.push(t); S.editing = S.focus = 'p:' + t.id; } S.ui.menu = false; render(); return; }
+    case 'newproject': S.ui.menu = false; render(); ask({ title: 'Neues Projekt', ok: 'Anlegen', input: { placeholder: 'Name des neuen Projekts' } }).then(name => { if (name && name.trim()) { const p = newProject(name.trim()); const t = newTask(); p.items.push(t); S.editing = S.focus = 'p:' + t.id; render(); } }); return;
     case 'export': exportJSON(); S.ui.menu = false; render(); return;
     case 'importjson': S.ui.menu = false; render(); $('#jsonFile').click(); return;
     case 'help': openOv('help'); return;
@@ -861,20 +916,28 @@ $('#jsonFile').addEventListener('change', e => {
   file.text().then(txt => {
     let d;
     try { d = migrate(JSON.parse(txt)); } catch (err) { toast(esc(err instanceof SyntaxError ? 'Die Datei ist kein gültiges Backup.' : err.message)); return; }
-    if (S.projects.length && !confirm('Backup einspielen? Deine aktuellen Aufgaben werden dabei ersetzt.')) return;
-    applyData(d); rollover(); render(); toast('Backup eingespielt');
+    const go = () => { applyData(d); rollover(); render(); toast('Backup eingespielt'); };
+    if (!S.projects.length) { go(); return; }
+    ask({ title: 'Backup einspielen?', text: 'Deine aktuellen Aufgaben werden dabei ersetzt.', ok: 'Einspielen', danger: true }).then(ok => { if (ok) go(); });
   });
   e.target.value = '';
 });
 function exportJSON(){
-  const blob = new Blob([JSON.stringify({ app: 'tagwerk', exportedAt: new Date().toISOString(), ...snapshot() }, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `tagwerk-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); URL.revokeObjectURL(a.href);
+  const text = JSON.stringify({ app: 'tagwerk', exportedAt: new Date().toISOString(), ...snapshot() }, null, 2);
+  const name = `tagwerk-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  if (host.artifact) {          // im Claude-Artifact sind <a download>-Links wirkungslos
+    saveFile(name, text).then(r => toast(typeof r === 'string' ? `Backup gespeichert unter ${esc(r)}` : r ? 'Backup exportiert' : 'Backup wurde nicht gespeichert'))
+      .catch(e => toast(esc(`Backup fehlgeschlagen: ${(e && e.message) || e}`)));
+    return;
+  }
+  const blob = new Blob([text], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); URL.revokeObjectURL(a.href);
   toast('Backup exportiert');
 }
 
 document.addEventListener('keydown', e => {
   const t = e.target;
-  if (status.readOnly) return;
+  if (status.readOnly || $('#dlg')) return;
   if (t.matches && t.matches('input.pedit')) {
     if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); commitProjectName(t, e.key === 'Enter'); }
     return;

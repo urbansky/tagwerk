@@ -307,6 +307,15 @@ button.badge:hover{filter:brightness(.95)}
 .lock-body{padding:18px 24px 24px;background:#fff}
 .lock-body p{margin:0 0 14px}
 
+/* Rückfrage-Dialog (statt confirm/prompt) – liegt über allen Overlays */
+#dlg .scrim{z-index:70}
+#dlg .modal{z-index:71;top:16vh}
+.dlg-body{padding:18px 24px 22px;background:#fff;display:flex;flex-direction:column;gap:14px}
+.dlg-body p{margin:0;line-height:1.5}
+.dlg-body input{width:100%;font:inherit;font-size:15px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.dlg-body input:focus{outline:2px solid var(--focus);outline-offset:-1px}
+.dlg-acts{display:flex;justify-content:flex-end;gap:8px}
+
 /* Speicherort */
 .btn.st{color:var(--muted);font-size:13px;max-width:190px}
 .btn.st span{overflow:hidden;text-overflow:ellipsis}

@@ -62,6 +62,9 @@ npm test        # node --test
 | `public/js/filesync.js` | Speicherordner: `tagwerk.json`, Tagessicherungen, Abgleich |
 | `public/js/syncrules.js` | Regeln für den Abgleich Browser ⇄ Datei (testbar ohne DOM) |
 | `public/js/pwa.js` | Service Worker, Installieren, Dock-Badge |
+| `public/js/host.js` | Erkennt das Claude-Artifact bzw. die daraus installierte App: Dock, Menüleiste, Dateizugriff |
+| `public/js/desktopfs.js` | Speicherordner über die Desktop-API, in der Form eines `FileSystemDirectoryHandle` |
+| `artifact/index.html` | Einstiegsseite für das Claude-Artifact |
 | `public/js/ui.js` | Oberfläche, Overlays, Tastatur |
 | `public/sw.js`, `public/manifest.webmanifest` | PWA |
 | `tests/` | Tests für Parser, Modell, Tageswechsel, Migration, Abgleich |
@@ -77,6 +80,15 @@ npm test        # node --test
 ## Deployment
 
 Netlify ist mit diesem Repository verbunden, `netlify.toml` setzt `publish = "public"` ohne Build. Jeder Push auf `main` geht live unter https://mein-tagwerk.netlify.app. Der Service Worker lädt immer zuerst aus dem Netz und fällt nur offline auf den Cache zurück. Deshalb gibt es keine Versionsnummer, die man pflegen müsste.
+
+### Prototyp: als Claude-Artifact-App
+
+Dieselben Dateien lassen sich als Claude-Artifact veröffentlichen: `artifact/index.html` als Seite, dazu `app.css`, `js/*.js` und `icons/icon-512.png` als zusätzliche Dateien, mit den Capabilities `desktop` und `downloads`. In der Claude-Desktop-App lässt sich das Artifact über **Als App installieren** als eigene App einrichten.
+
+- `host.js` erkennt die Umgebung. Außerhalb von claude.ai ändert sich nichts.
+- In der installierten App schreibt Tagwerk über die Desktop-API in einen Ordner, den du als Pfad angibst (Vorschlag: iCloud Drive). Der Pfad steht in `~/Library/Application Support/Tagwerk/ordner.json`, damit er auch ohne Browser-Speicher erhalten bleibt. Den Dateizugriff („full-access“) erfragt die App nach jeder neuen Version erneut.
+- Dazu kommen die Zahl der offenen Heute-Aufgaben am Dock-Icon und eine Menüleiste: Neue Aufgabe ⌘N, Tag planen ⇧⌘P, Verlauf ⇧⌘H, Backup ⇧⌘E. Ein Backup landet in `~/Downloads`.
+- Im Artifact gibt es keinen Service Worker und kein `confirm()`/`prompt()`. Rückfragen laufen deshalb überall über einen eigenen Dialog.
 
 ## Fahrplan
 

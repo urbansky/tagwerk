@@ -1,4 +1,5 @@
 /* PWA: Service Worker, Installieren, Dock-Badge */
+import { isDesktopApp, setDockBadge } from './host.js';
 
 export function registerSW(){
   if (!('serviceWorker' in navigator)) return;
@@ -14,7 +15,7 @@ addEventListener('appinstalled', () => { deferred = null; listeners.forEach(fn =
 
 /** Der Browser bietet einen eigenen Installationsdialog an (nur Chrome, Edge & Co. – nie Safari) */
 export const canInstall = () => !!deferred;
-export const isApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+export const isApp = () => isDesktopApp() || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 /** Für die Anleitung, wenn es keinen Installationsdialog gibt */
 export function platform(ua = navigator.userAgent, touch = navigator.maxTouchPoints){
   if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1)) return 'ios';   // iPadOS meldet sich als Mac
@@ -38,4 +39,5 @@ export function setBadge(n){
   lastBadge = n;
   document.title = n ? `(${n}) Tagwerk` : 'Tagwerk';
   if ('setAppBadge' in navigator) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+  setDockBadge(n);
 }
