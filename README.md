@@ -32,7 +32,7 @@ Tagwerk läuft komplett im Browser. Es gibt keinen Server und keine Konten. Dein
 - **Offline nutzbar:** Der Service Worker lädt zuerst aus dem Netz und fällt nur offline auf den Cache zurück.
 - **Speicherung in IndexedDB**, dauerhafter Speicher wird beim Browser angefragt.
 - **Mehrere Fenster:** Es schreibt immer nur eines (Web Locks API). Die anderen zeigen einen Hinweis und können übernehmen.
-- **Speicherordner** (z. B. in iCloud Drive) mit `tagwerk.json`, täglichen Sicherungen der letzten 30 Tage und Abgleich mit Konfliktauflösung (siehe [Speicherung](#speicherung)).
+- **Speicherordner** (z. B. in iCloud Drive) mit `tagwerk.json`, laufenden Sicherungen (alle 20 Minuten, 30 Tage) und Abgleich mit Konfliktauflösung (siehe [Speicherung](#speicherung)).
 - **Strenge Content Security Policy:** nur eigene Skripte aus `/js/`, keine Inline-Skripte. Ein Test sichert das ab.
 - **Versioniertes Speicherformat** mit Migrationen.
 - **Auch mit dem Finger bedienbar:** Auf Touch-Geräten sind alle Knöpfe sichtbar und groß genug, Sortieren geht per Ziehen am Griff, Ein- und Ausrücken über die Details. Der sichere Bereich (Notch, Home-Indikator) wird freigehalten.
@@ -74,7 +74,7 @@ npm test        # node --test
 1. **IndexedDB im Browser:** schnelle Arbeitskopie, `navigator.storage.persist()` wird angefragt. Es schreibt immer nur ein Fenster, dafür sorgt die Web Locks API.
 2. **Speicherordner** (Chrome, Edge, Brave, Arc), z. B. in iCloud Drive:
    - `tagwerk.json` enthält immer den aktuellen Stand.
-   - `backups/tagwerk-JJJJ-MM-TT.json` enthält den Stand zu Beginn jedes Tages. Die letzten 30 bleiben erhalten.
+   - `backups/tagwerk-JJJJ-MM-TT-HHMM.json` enthält einen früheren Stand, benannt nach dessen Speicherzeit. Gesichert wird vor dem Überschreiben: beim ersten Speichern nach dem Start, danach höchstens alle 20 Minuten und nur, wenn sich der Stand seit der letzten Sicherung geändert hat. Die Sicherungen der letzten 24 Stunden bleiben alle erhalten, davor der letzte Stand jedes Tages für 30 Tage. Wird `tagwerk.json` geleert, landet der Stand davor immer zusätzlich als `backups/vor-dem-leeren-….json`.
    - Beim Start und beim Zurückkehren ins Fenster wird abgeglichen. Hat sich nur eine Seite geändert, gewinnt sie. Haben sich beide geändert, fragt Tagwerk nach, und der andere Stand landet als `backups/konflikt-….json`.
 
 ## Deployment

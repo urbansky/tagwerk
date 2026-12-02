@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, backupsToDelete, summarize } from '../public/js/syncrules.js';
+import { decide, backupName, backupDue, latestBackup, backupsToDelete, summarize } from '../public/js/syncrules.js';
 
 const rec = (savedAt, n = 1) => ({ savedAt, data: { projects: Array.from({ length: n }, (_, i) => ({ id: 'p' + i, items: [{ type: 'task', done: false, children: [] }] })) } });
 
@@ -47,10 +47,35 @@ test('Datei ohne Zeitstempel gilt als geändert', () => {
   assert.equal(decide(rec(5), { data: { projects: [] } }, 5), 'read');
 });
 
-test('Sicherungen: die neuesten bleiben, fremde Dateien werden nicht angefasst', () => {
-  const names = ['tagwerk-2026-11-01.json', 'tagwerk-2026-11-03.json', 'tagwerk-2026-11-02.json', 'konflikt-x.json', 'notiz.txt'];
-  assert.deepEqual(backupsToDelete(names, 2), ['tagwerk-2026-11-01.json']);
-  assert.deepEqual(backupsToDelete(names, 30), []);
+test('Sicherungsname nach Speicherzeit des Stands', () => {
+  assert.equal(backupName(new Date(2026, 11, 2, 9, 5, 12).getTime()), 'tagwerk-2026-12-02-0905.json');
+});
+
+test('Sicherung fällig: beim ersten Schreiben nach dem Start, danach alle 20 Minuten', () => {
+  assert.equal(backupDue(null, 1000), true);
+  assert.equal(backupDue(0, 19 * 60e3), false);
+  assert.equal(backupDue(0, 20 * 60e3), true);
+});
+
+test('Neueste Sicherung – auch neben Dateien im alten Tagesformat', () => {
+  assert.equal(latestBackup(['tagwerk-2026-12-01.json', 'tagwerk-2026-12-01-2210.json', 'tagwerk-2026-12-02.json', 'konflikt-x.json']), 'tagwerk-2026-12-02.json');
+  assert.equal(latestBackup(['notiz.txt']), null);
+});
+
+test('Sicherungen aufräumen: 24 Stunden alles, davor die letzte pro Tag, fremde Dateien bleiben', () => {
+  const names = [
+    'tagwerk-2026-12-02-1005.json', 'tagwerk-2026-12-02-0930.json', 'tagwerk-2026-12-02-0600.json',
+    'tagwerk-2026-12-01-2210.json', 'tagwerk-2026-12-01-1800.json', 'tagwerk-2026-12-01-1200.json', 'tagwerk-2026-12-01-0800.json',
+    'tagwerk-2026-11-30-2300.json', 'tagwerk-2026-11-30-1000.json', 'tagwerk-2026-11-29.json',
+    'konflikt-x.json', 'vor-dem-leeren-x.json', 'gerettet-x.json', 'notiz.txt',
+  ];
+  assert.deepEqual(backupsToDelete(names), ['tagwerk-2026-12-01-0800.json', 'tagwerk-2026-11-30-1000.json']);
+  assert.deepEqual(backupsToDelete(names, { days: 2 }),
+    ['tagwerk-2026-12-01-0800.json', 'tagwerk-2026-11-30-2300.json', 'tagwerk-2026-11-30-1000.json', 'tagwerk-2026-11-29.json']);
+});
+
+test('Nach langer Pause bleiben die alten Tage erhalten', () => {
+  assert.deepEqual(backupsToDelete(['tagwerk-2026-01-01.json', 'tagwerk-2026-06-01-1200.json']), []);
 });
 
 test('Zusammenfassung zählt offene Aufgaben inkl. Abschnitte', () => {
