@@ -110,6 +110,7 @@ kbd{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:3px 5px;bord
 .chip.sun{background:var(--sun-soft);color:var(--sun-ink);border-color:#ffe3a3}
 /* Gestartet: nur der Chip, der Kreis bleibt wie bei offenen Aufgaben */
 .chip.started{gap:3px;padding-left:6px;background:var(--ok-soft);color:#1e7a3c;border-color:#bfe6cb}
+.title .chip.started{margin-left:8px;vertical-align:1px}
 .ibtn{width:28px;height:28px;flex:none;border-radius:8px;display:grid;place-items:center;color:var(--faint);transition:background .12s,color .12s}
 .ibtn:hover{background:rgba(0,0,0,.06);color:var(--text)}
 .ibtn.ghost{visibility:hidden}
@@ -123,7 +124,7 @@ kbd{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:3px 5px;bord
 .playbtn{opacity:0}
 .row:hover .playbtn,.row.focus .playbtn{opacity:1}
 .playbtn:hover{color:#1e7a3c;background:var(--ok-soft)}
-.playbtn.on{opacity:1;color:var(--ok)}
+.playbtn.on{color:var(--ok)}   /* gestartet: der Chip am Titel zeigt es, der Button nur bei Hover */
 .edit{flex:1;width:100%;border:0;outline:0;font:inherit;background:transparent;padding:0;color:var(--text)}
 
 /* ---------- Projekte ---------- */

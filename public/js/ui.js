@@ -214,7 +214,7 @@ function renderToday(){
 }
 function titleHTML(n, key){
   if (S.editing === key) return `<input class="edit" data-edit="${key}" value="${esc(n.title)}" placeholder="Neue Aufgabe">`;
-  return `${n.important ? `<span class="star">${I.star}</span>` : ''}<span class="t">${n.title ? fmtTitle(n.title) : '<span class="ph">Neue Aufgabe</span>'}</span>`;
+  return `${n.important ? `<span class="star">${I.star}</span>` : ''}<span class="t">${n.title ? fmtTitle(n.title) : '<span class="ph">Neue Aufgabe</span>'}</span>${startedChip(n)}`;
 }
 const isStarted = n => !!n.started && !n.done;
 const startedChip = n => isStarted(n) ? `<span class="chip started" title="Gestartet (S)">${I.play} Gestartet</span>` : '';
@@ -227,7 +227,7 @@ function todayRow(id){
     <span class="handle" data-h="today">${I.grip}</span>
     <button class="check" data-act="toggle" data-id="${id}" title="Erledigt (Leertaste)">${I.check}</button>
     <div class="title" data-act="edit" data-key="${key}">${titleHTML(n, key)}
-      <div class="meta">${startedChip(n)}<span class="ctx">${esc(path(f).join(' › '))}</span>${n.repeat ? `<span class="rep-ic" title="${esc(describe(n.repeat, n.due))}">${I.rep}</span>` : ''}${n.note ? `<span class="note-prev">${I.note}Notiz</span>` : ''}</div></div>
+      <div class="meta"><span class="ctx">${esc(path(f).join(' › '))}</span>${n.repeat ? `<span class="rep-ic" title="${esc(describe(n.repeat, n.due))}">${I.rep}</span>` : ''}${n.note ? `<span class="note-prev">${I.note}Notiz</span>` : ''}</div></div>
     <div class="acts"><button class="ibtn" data-act="detail" data-id="${id}" title="Details (O)">${I.info}</button></div>
     ${startBtn(n, id)}
     <button class="ibtn sunbtn on" data-act="today" data-id="${id}" title="Aus Heute entfernen (T)">${I.sunFill}</button>
@@ -278,7 +278,7 @@ function row(n){
   const subDone = n.children.filter(c => c.done).length;
   const noteLine = n.note ? n.note.split('\n')[0].replace(/^•\s*/, '') : '';
   const rest = n.repeat && (n.done || isResting(n));
-  const meta = startedChip(n) + repChip(n) + (n.children.length && !n.done ? `<span class="chip">${subDone}/${n.children.length}</span>` : '') + (noteLine ? `<span class="note-prev">${I.note}${esc(noteLine)}${n.note.includes('\n') ? ' …' : ''}</span>` : '');
+  const meta = repChip(n) + (n.children.length && !n.done ? `<span class="chip">${subDone}/${n.children.length}</span>` : '') + (noteLine ? `<span class="note-prev">${I.note}${esc(noteLine)}${n.note.includes('\n') ? ' …' : ''}</span>` : '');
   return `<div class="row ${n.important ? 'imp' : ''} ${inT ? 'in-today' : ''} ${rest ? 'resting' : ''} ${n.done ? 'done' : ''} ${isStarted(n) ? 'started' : ''} ${S.focus === key ? 'focus' : ''} ${S.flash.has(n.id) ? 'flash' : ''}" data-row="${key}" data-id="${n.id}">
     <span class="handle" data-h="item">${I.grip}</span>
     <button class="check" data-act="toggle" data-id="${n.id}" title="Erledigt (Leertaste)">${I.check}</button>
