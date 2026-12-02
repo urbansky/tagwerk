@@ -30,8 +30,17 @@ test('Beide geändert → Konflikt', () => {
   assert.equal(decide(rec(9), rec(8), null), 'conflict', 'neuer Ordner mit anderem Stand');
 });
 
-test('Absichtlich geleerter Browser überschreibt nicht mit alten Daten', () => {
-  assert.equal(decide(rec(9, 0), rec(5), 5), 'write');
+test('Geleerter Browser: weder still überschreiben noch alte Daten zurückholen → fragen', () => {
+  // So gingen am 2.12. Daten verloren: leerer Startzustand galt als Änderung und überschrieb die volle Datei
+  assert.equal(decide(rec(9, 0), rec(5), 5), 'conflict');
+});
+
+test('Leerer, unveränderter Browser übernimmt eine geänderte Datei', () => {
+  assert.equal(decide(rec(5, 0), rec(9), 5), 'read');
+});
+
+test('Leerer Stand darf eine leere Datei ersetzen', () => {
+  assert.equal(decide(rec(9, 0), rec(5, 0), 5), 'write');
 });
 
 test('Datei ohne Zeitstempel gilt als geändert', () => {

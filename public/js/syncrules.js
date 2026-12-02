@@ -1,6 +1,6 @@
 /* Regeln für den Abgleich Browser ⇄ Datei (ohne DOM, damit testbar) */
 
-const isEmpty = rec => !rec || !rec.data || !Array.isArray(rec.data.projects) || !rec.data.projects.length;
+export const isEmpty = rec => !rec || !rec.data || !Array.isArray(rec.data.projects) || !rec.data.projects.length;
 
 /**
  * Welcher Stand gilt?
@@ -17,7 +17,8 @@ export function decide(local, file, lastSynced){
   const fileChanged = !file.savedAt || file.savedAt !== lastSynced;
   const localChanged = local.savedAt !== lastSynced;
   if (fileChanged && !localChanged) return 'read';
-  if (!fileChanged && localChanged) return 'write';
+  // Ein leerer Stand überschreibt nie still eine Datei mit Projekten – absichtlich geleert oder ein Fehler? Lieber fragen.
+  if (!fileChanged && localChanged) return isEmpty(local) && !isEmpty(file) ? 'conflict' : 'write';
   return 'conflict';
 }
 

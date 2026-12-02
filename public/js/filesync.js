@@ -2,7 +2,7 @@
 import { SCHEMA, migrate } from './state.js';
 import { idbGet, idbSet, current, adopt, onSaved } from './store.js';
 import { dayKey } from './day.js';
-import { decide, backupName, backupsToDelete } from './syncrules.js';
+import { decide, isEmpty, backupName, backupsToDelete } from './syncrules.js';
 
 export let supported = 'showDirectoryPicker' in window;
 const FILE = 'tagwerk.json', BACKUPS = 'backups', KEEP = 30;
@@ -72,8 +72,18 @@ async function dailyBackup(){
 let knownModified = null;   // lastModified der Datei nach unserem letzten Lesen/Schreiben
 const fileModified = async () => { try { return (await (await fs.dir.getFileHandle(FILE)).getFile()).lastModified; } catch (e) { if (e.name === 'NotFoundError') return null; throw e; } };
 
+/** Wird die Datei geleert: bisherigen Stand extra sichern – das Tages-Backup ist dafür oft schon Stunden alt. */
+async function keepBeforeEmptying(){
+  const prev = await readText(fs.dir, FILE);
+  let old = null; try { old = prev && JSON.parse(prev); } catch { /* unlesbar: nichts zu retten */ }
+  if (!old || isEmpty(old)) return;
+  const bdir = await fs.dir.getDirectoryHandle(BACKUPS, { create: true });
+  await writeText(bdir, `vor-dem-leeren-${stamp()}.json`, prev);
+}
+
 async function writeRec(rec){
   await dailyBackup();
+  if (isEmpty(rec)) await keepBeforeEmptying();
   await writeText(fs.dir, FILE, asText(rec));
   knownModified = await fileModified();
   fs.lastWrite = rec.savedAt;
