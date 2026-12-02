@@ -120,6 +120,10 @@ kbd{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:3px 5px;bord
 .sunbtn:hover{color:var(--sun);background:var(--sun-soft)}
 .sunbtn.on{opacity:1;color:var(--sun)}
 .sunbtn.pulse svg{animation:sunpulse .6s var(--ease)}
+.playbtn{opacity:0}
+.row:hover .playbtn,.row.focus .playbtn{opacity:1}
+.playbtn:hover{color:#1e7a3c;background:var(--ok-soft)}
+.playbtn.on{opacity:1;color:var(--ok)}
 .edit{flex:1;width:100%;border:0;outline:0;font:inherit;background:transparent;padding:0;color:var(--text)}
 
 /* ---------- Projekte ---------- */
@@ -400,8 +404,8 @@ html{-webkit-tap-highlight-color:transparent}
 .toast{bottom:calc(26px + env(safe-area-inset-bottom))}
 @media (hover:none){
   /* Ohne Maus gibt es kein Hover – Bedienelemente immer zeigen */
-  .acts,.sunbtn,.handle,.p-del{opacity:1}
-  .sunbtn:not(.on),.p-del,.handle{color:#b8b8bd}
+  .acts,.sunbtn,.playbtn,.handle,.p-del{opacity:1}
+  .sunbtn:not(.on),.playbtn:not(.on),.p-del,.handle{color:#b8b8bd}
   .kb-only,.btn kbd,.toast kbd{display:none}
   .touch-only{display:inline}
 }
@@ -413,7 +417,7 @@ html{-webkit-tap-highlight-color:transparent}
   .check{position:relative}
   .check::after{content:"";position:absolute;inset:-10px}
   .row{gap:8px;padding-right:4px}
-  .row .acts,.row .sunbtn,.row .ibtn.ghost{margin-top:-7px;margin-bottom:-7px}
+  .row .acts,.row .sunbtn,.row .playbtn,.row .ibtn.ghost{margin-top:-7px;margin-bottom:-7px}
   .tg{height:38px}
   .seg button{height:36px}
   /* iOS zoomt in Eingabefelder unter 16px hinein */

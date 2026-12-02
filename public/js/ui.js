@@ -30,6 +30,7 @@ const I = {
   plus:`<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>`,
   star:`<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M8 1.5l1.9 4 4.4.5-3.3 3 .9 4.3L8 11.1 4.1 13.3l.9-4.3-3.3-3 4.4-.5z"/></svg>`,
   play:`<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M5 3.2v9.6a.6.6 0 00.9.5l7.4-4.8a.6.6 0 000-1L5.9 2.7a.6.6 0 00-.9.5z"/></svg>`,
+  playBtn:`<svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M5 3.2v9.6a.6.6 0 00.9.5l7.4-4.8a.6.6 0 000-1L5.9 2.7a.6.6 0 00-.9.5z"/></svg>`,
   note:`<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 4h10M3 8h10M3 12h6"/></svg>`,
   more:`<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg>`,
   clock:`<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.6V8l2.4 1.5"/></svg>`,
@@ -217,6 +218,8 @@ function titleHTML(n, key){
 }
 const isStarted = n => !!n.started && !n.done;
 const startedChip = n => isStarted(n) ? `<span class="chip started" title="Gestartet (S)">${I.play} Gestartet</span>` : '';
+const startBtn = (n, id) => n.done ? `<span class="ibtn ghost"></span>`
+  : `<button class="ibtn playbtn ${isStarted(n) ? 'on' : ''}" data-act="start" data-id="${id}" title="${isStarted(n) ? 'Nicht mehr gestartet' : 'Starten'} (S)">${I.playBtn}</button>`;
 function todayRow(id){
   const f = find(id); if (!f) return '';
   const n = f.n, key = 't:' + id;
@@ -226,6 +229,7 @@ function todayRow(id){
     <div class="title" data-act="edit" data-key="${key}">${titleHTML(n, key)}
       <div class="meta">${startedChip(n)}<span class="ctx">${esc(path(f).join(' › '))}</span>${n.repeat ? `<span class="rep-ic" title="${esc(describe(n.repeat, n.due))}">${I.rep}</span>` : ''}${n.note ? `<span class="note-prev">${I.note}Notiz</span>` : ''}</div></div>
     <div class="acts"><button class="ibtn" data-act="detail" data-id="${id}" title="Details (O)">${I.info}</button></div>
+    ${startBtn(n, id)}
     <button class="ibtn sunbtn on" data-act="today" data-id="${id}" title="Aus Heute entfernen (T)">${I.sunFill}</button>
   </div>`;
 }
@@ -280,6 +284,7 @@ function row(n){
     <button class="check" data-act="toggle" data-id="${n.id}" title="Erledigt (Leertaste)">${I.check}</button>
     <div class="title" data-act="edit" data-key="${key}">${titleHTML(n, key)}${meta ? `<div class="meta">${meta}</div>` : ''}</div>
     <div class="acts"><button class="ibtn" data-act="detail" data-id="${n.id}" title="Details (O)">${I.info}</button></div>
+    ${startBtn(n, n.id)}
     ${leaf ? `<button class="ibtn sunbtn ${inT ? 'on' : ''} ${S.pulse === n.id ? 'pulse' : ''}" data-act="today" data-id="${n.id}" title="${inT ? 'Aus Heute entfernen' : 'Für heute einplanen'} (T)">${inT ? I.sunFill : I.sun}</button>` : `<span class="ibtn ghost"></span>`}
   </div>`;
 }
@@ -828,6 +833,7 @@ document.addEventListener('click', e => {
     case 'takeover': takeOver(() => render()).then(async () => { rollover(); render(); await fsInit().catch(() => {}); maybePromptPlan(); }); return;
     case 'toggle': toggleDone(d.id, a); return;
     case 'today': toggleToday(d.id); return;
+    case 'start': toggleStart(d.id); return;
     case 'edit': S.editing = d.key; S.focus = d.key; render(); return;
     case 'detail': S.ui.detail = d.id; openOv('detail'); return;
     case 'collapse': { const p = S.projects.find(p => p.id === d.id); p.collapsed = !p.collapsed; if (!p.collapsed) S.opening = p.id; render(); return; }
