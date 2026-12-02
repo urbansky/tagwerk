@@ -1,5 +1,5 @@
 /* PWA: Service Worker, Installieren, Dock-Badge */
-import { isDesktopApp, setDockBadge } from './host.js';
+import { host, isDesktopApp, setDockBadge } from './host.js';
 
 export function registerSW(){
   if (!('serviceWorker' in navigator)) return;
@@ -38,6 +38,7 @@ export function setBadge(n){
   if (n === lastBadge) return;
   lastBadge = n;
   document.title = n ? `(${n}) Tagwerk` : 'Tagwerk';
+  // Im Artifact gehört navigator.setAppBadge der Claude-App – dort nur das eigene Dock-Icon setzen
+  if (host.artifact) return setDockBadge(n);
   if ('setAppBadge' in navigator) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
-  setDockBadge(n);
 }
