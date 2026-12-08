@@ -105,6 +105,14 @@ export async function suggestFolder(){
   return (await fs.exists(icloud).catch(() => false)) ? icloud + '/Tagwerk' : '~/Documents/Tagwerk';
 }
 
+/* ---------- Links zu Mails (message://…) ---------- */
+/** Im Fenster der App öffnen nur http(s)-Links von selbst. Gibt false zurück, wenn der Browser den Link öffnen soll. */
+export function openMailLink(url){
+  if (!isDesktopApp() || !/^message:/i.test(url)) return false;
+  host.desktop.childProcess.spawn('open', [url]).on('error', e => console.warn('Mail öffnen:', e));
+  return true;
+}
+
 /* ---------- Datei speichern (Backup) ---------- */
 /** Gibt den Pfad (App), true (Download angeboten) oder false zurück */
 export async function saveFile(name, text){

@@ -132,6 +132,9 @@ kbd{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:3px 5px;bord
 .project{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);margin-bottom:12px;transition:box-shadow .2s,opacity .2s}
 .project:hover{box-shadow:0 2px 14px rgba(0,0,0,.04)}
 .dragging{opacity:.45}
+/* Ziel beim Ziehen aus anderen Programmen */
+.drop{outline:2px solid var(--sun);outline-offset:-1px}
+#dropHint{position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--sun-soft);color:var(--sun-ink);border:1px solid #ffd88a;border-radius:999px;padding:9px 18px;font-size:14px;font-weight:600;z-index:81;pointer-events:none;max-width:calc(100% - 32px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:var(--shadow)}
 .p-head{display:flex;align-items:center;gap:8px;padding:11px 12px 11px 14px;cursor:pointer;user-select:none;position:relative;border-radius:var(--radius)}
 .chev{color:var(--faint);display:grid;place-items:center;transition:transform .2s var(--ease)}
 .collapsed>.p-head .chev,.collapsed>.s-head .chev{transform:rotate(-90deg)}

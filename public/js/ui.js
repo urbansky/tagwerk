@@ -4,17 +4,19 @@ import {
   find, path, isLeaf, openCount, getList, todayCounts, newProject, newSection, insertAfter, appendTask,
   firstInSection, markDone, undone, applyTitle, indent, outdent, moveItem, reorder, deleteNode,
   removeWithUndo, restoreDeleted, lastDeleted, newTask, renameProject,
-  isResting, leafIds, canRestore, setRepeat, setDue, skipOccurrence, toggleStarted, todayOrder
+  isResting, leafIds, canRestore, setRepeat, setDue, skipOccurrence, toggleStarted, todayOrder,
+  insertTasks, removeAdded, INBOX
 } from './model.js';
 import { parseNotes, looksLikeSection, toModel } from './parser.js';
 import { htmlToNotes, looksStructured } from './htmlimport.js';
+import { canRead, readTransfer, toTasks, readMails } from './capture.js';
 import { dateStr, rollover, shouldPromptPlan, msToMidnight, dueTasks, dayKey } from './day.js';
 import { describe, dueLabel, REPEAT_CHOICES, choiceKey, isDayKey } from './repeat.js';
 import { status, onStatus, load, scheduleSave, flush, requestPersist, acquireLock, takeOver, current } from './store.js';
 import { fs, supported as fsSupported, onFileStatus, init as fsInit, chooseFolder, renewPermission, forgetFolder, resolveConflict, recheck } from './filesync.js';
 import { summarize } from './syncrules.js';
 import { canInstall, install, isApp, platform, onInstallChange, setBadge } from './pwa.js';
-import { host, isDesktopApp, installState, requestInstall, saveFile, suggestFolder } from './host.js';
+import { host, isDesktopApp, installState, requestInstall, saveFile, suggestFolder, openMailLink } from './host.js';
 
 /* ---------- Icons ---------- */
 const RAYS = 'M12 2.4v2.3M12 19.3v2.3M2.4 12h2.3M19.3 12h2.3M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M5.2 18.8l1.6-1.6M17.2 6.8l1.6-1.6';
@@ -63,13 +65,16 @@ function repChip(n){
 }
 
 
+/** Webadressen und Links zu Mails (message://%3C…%3E) */
+const LINKS = /(?:https?:\/\/|message:(?:\/\/)?%3c)[^\s)]+/gi;
 function fmtTitle(s){
   s = String(s).replace(/\(\s*(https?:\/\/[^\s)]+)\s*\)/g, ' $1');
-  let out = '', last = 0, m; const re = /https?:\/\/[^\s)]+/g;
+  let out = '', last = 0, m; const re = new RegExp(LINKS);
   while ((m = re.exec(s))) {
     out += esc(s.slice(last, m.index));
-    let host; try { host = new URL(m[0]).hostname.replace(/^www\./,''); } catch(e){ host = 'Link'; }
-    out += `<a class="link" href="${esc(m[0])}" target="_blank" rel="noopener">${I.link}${esc(host)}</a>`;
+    const mail = /^message:/i.test(m[0]);
+    let host; try { host = mail ? 'Mail öffnen' : new URL(m[0]).hostname.replace(/^www\./,''); } catch(e){ host = 'Link'; }
+    out += `<a class="link" href="${esc(m[0])}" ${mail ? '' : 'target="_blank"'} rel="noopener">${I.link}${esc(host)}</a>`;
     last = m.index + m[0].length;
   }
   return out + esc(s.slice(last));
@@ -356,6 +361,82 @@ function sortable(container, sel, kind, onOrder){
 document.addEventListener('mouseup', () => document.querySelectorAll('[draggable="true"]').forEach(el => { if (!el.classList.contains('dragging')) el.draggable = false; }));
 document.addEventListener('click', e => { if (Date.now() < noClickUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
 function reorderList(listId, ids){ reorder(listId, ids); render(); }
+
+/* ---------- Von außen: Drag & Drop und ⌘V ---------- */
+let lastAdded = null;
+/** Offene Eingabe übernehmen, sonst ginge sie beim Neuzeichnen verloren. Auf focusout ist kein Verlass: Beim Ziehen hat das andere Programm den Fokus. */
+function commitOpenInput(){
+  const inp = $('#app input.edit'); if (!inp) return;
+  if (inp.dataset.pedit) { renameProject(inp.dataset.pedit, inp.value); S.ui.pedit = null; return; }
+  const f = commitEdit(inp); S.editing = null;
+  if (f && !f.n.title) deleteNode(f.n.id);
+}
+async function addFromOutside(got, where, pasted){
+  let tasks;
+  try { tasks = got.mails.length ? await readMails(got.mails) : toTasks(pasted ? { ...got, files: [] } : got); }
+  catch (e) { toast(esc(`Das ließ sich nicht lesen: ${(e && e.message) || e}`)); return; }
+  if (status.readOnly) return;
+  if (!tasks.length) { toast(pasted ? 'In der Zwischenablage ist kein Text.' : 'Daraus lässt sich keine Aufgabe machen.'); return; }
+  commitOpenInput();
+  lastAdded = insertTasks(tasks, where);
+  tasks.forEach(t => S.flash.add(t.id));
+  S.focus = (where.today && !tasks[0].children.length ? 't:' : 'p:') + tasks[0].id;
+  render();
+  const t = tasks[0].title, what = tasks.length > 1 ? `${tasks.length} Aufgaben` : `„${t.slice(0, 40)}${t.length > 40 ? '…' : ''}“`;
+  toast(`${esc(what)} <span style="opacity:.6">– ${where.today ? 'für heute, ' : ''}in ${esc(lastAdded.label)}</span>`, tasks[0].id, 'undo-add');
+}
+function undoAdd(){
+  if (lastAdded) removeAdded(lastAdded);
+  lastAdded = null; S.focus = null; $('#toast').innerHTML = ''; render();
+}
+const blocked = () => status.readOnly || !!S.ui.ov || !!$('#dlg');
+const isField = el => !!el.closest?.('input,textarea,select');
+
+/** Was liegt unter dem Zeiger? */
+function dropTarget(el){
+  const box = el.closest?.('.today, .section, .project'), id = box?.dataset.id;
+  if (!box) return { where: {}, label: INBOX };
+  if (box.matches('.today')) return { box, where: { today: true }, label: 'Heute' };
+  if (box.matches('.section')) return { box, where: { sid: id }, label: find(id)?.n.title || 'Abschnitt' };
+  return { box, where: { pid: id }, label: S.projects.find(p => p.id === id)?.name || '' };
+}
+let ownDrag = false, dropT;   // ownDrag: in Tagwerk selbst begonnen (Sortieren, eigene Links)
+function showDrop(t){
+  clearTimeout(dropT);
+  document.querySelectorAll('.drop').forEach(el => { if (el !== t?.box) el.classList.remove('drop'); });
+  let hint = $('#dropHint');
+  if (!t) { hint?.remove(); return; }
+  t.box?.classList.add('drop');
+  if (!hint) { hint = document.createElement('div'); hint.id = 'dropHint'; document.body.appendChild(hint); }
+  hint.textContent = `Neue Aufgabe in „${t.label}“`;
+  dropT = setTimeout(showDrop, 700);   // abgebrochenes Ziehen meldet nicht jeder Browser
+}
+document.addEventListener('dragstart', () => { ownDrag = true; }, true);
+for (const ev of ['dragend', 'mousemove', 'mousedown']) document.addEventListener(ev, () => { ownDrag = false; }, true);
+document.addEventListener('dragover', e => {
+  if (ownDrag || !canRead(e.dataTransfer)) return;
+  const dt = e.dataTransfer, file = dt.types.includes('Files');
+  if (isField(e.target) && !file) { showDrop(null); return; }   // Text in ein Eingabefeld ziehen: macht der Browser
+  e.preventDefault();   // auch wenn gerade nichts geht – sonst öffnet der Browser die Datei anstelle von Tagwerk
+  // Nie „move“: Dann würde das andere Programm das Original löschen
+  dt.dropEffect = blocked() ? 'none' : /copy|all|uninitialized/i.test(dt.effectAllowed) ? 'copy' : /link/i.test(dt.effectAllowed) ? 'link' : 'none';
+  showDrop(dt.dropEffect === 'none' ? null : dropTarget(e.target));
+});
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) showDrop(null); });
+document.addEventListener('drop', e => {
+  showDrop(null);
+  if (ownDrag || !canRead(e.dataTransfer) || (isField(e.target) && !e.dataTransfer.types.includes('Files'))) return;
+  e.preventDefault();
+  if (!blocked()) addFromOutside(readTransfer(e.dataTransfer), dropTarget(e.target).where, false);
+});
+/** ⌘V ohne Eingabefeld: hinter die ausgewählte Aufgabe, in den ausgewählten Abschnitt oder in den Eingang */
+document.addEventListener('paste', e => {
+  if (isField(e.target) || blocked() || !e.clipboardData) return;
+  e.preventDefault();
+  const f = S.focus && find(S.focus.slice(2));
+  const where = !f ? {} : S.focus[0] === 't' ? { today: true } : f.n.type === 'section' ? { sid: f.n.id } : { after: f.n.id };
+  addFromOutside(readTransfer(e.clipboardData), where, true);
+});
 
 /* ---------- Aktionen ---------- */
 const CHEERS = ['Erledigt ✓', 'Stark! 💪', 'Weiter so!', 'Eins weniger ✨', 'Abgehakt!', 'Läuft bei dir 🚀'];
@@ -656,7 +737,7 @@ function renderHistory(){
 function renderDetail(){
   const f = find(S.ui.detail); if (!f) return '';
   const n = f.n, leaf = isLeaf(n), inT = S.today.includes(n.id);
-  const links = (n.title + ' ' + (n.note || '')).match(/https?:\/\/[^\s)]+/g) || [];
+  const links = (n.title + ' ' + (n.note || '')).match(LINKS) || [];
   return `<div class="scrim" data-act="close-ov"></div><aside class="drawer" aria-label="Details">
     <div class="d-head"><span class="ctx muted small">${esc(path(f).join(' › '))}</span><span class="spacer"></span><button class="ibtn" data-act="close-ov">${I.x}</button></div>
     <div class="d-body">
@@ -706,8 +787,9 @@ function renderHelp(){
     <h4>Liste</h4>${r('↑ ↓', 'Aufgabe auswählen (auch J / K)')}${r('Leertaste', 'Erledigt')}${r('T', 'Für heute ☀️ an/aus')}${r('S', 'Gestartet an/aus')}${r('I', 'Wichtig an/aus')}${r('↵', 'Bearbeiten')}${r('O', 'Details öffnen')}${r('N', 'Neue Aufgabe darunter')}${r('⌥ ↑', 'Nach oben verschieben (⌥↓ nach unten)')}${r('⌘ ⌫', 'Löschen (auch Entf) – mit Rückgängig')}${r('⌘ Z', 'Löschen rückgängig machen')}
     <h4>Abschnitte</h4>${r('Titel:', 'Aufgabe mit „:“ am Ende wird zum Abschnitt')}${r('↵', 'Abschnitt umbenennen (Kopf ausgewählt)')}${r('Leertaste', 'Abschnitt auf-/zuklappen')}${r('⌘ ⌫', 'Abschnitt auflösen – Aufgaben bleiben')}
     <h4>Beim Bearbeiten</h4>${r('↵', 'Speichern + neue Aufgabe darunter')}${r('⇥', 'Einrücken → Unteraufgabe')}${r('⇧ ⇥', 'Ausrücken')}${r('⌫', 'In leerer Zeile: löschen')}${r('Esc', 'Fertig')}
-    <h4>Allgemein</h4>${r('P', 'Tag planen')}${r('H', 'Verlauf')}${r('?', 'Diese Hilfe')}
+    <h4>Allgemein</h4>${r('⌘ V', 'Kopierten Text als Aufgabe einfügen')}${r('P', 'Tag planen')}${r('H', 'Verlauf')}${r('?', 'Diese Hilfe')}
     <h4>Tag planen</h4>${r('/', 'Suchen')}${r('↑ ↓', 'Auswählen')}${r('Leertaste', 'Für heute an/aus')}${r('⌘ ↵', 'Tag starten')}
+    <h4>Aus anderen Programmen</h4><p class="help-p">Zieh Text, Listen, Links oder Mails ins Fenster: auf ein Projekt, einen Abschnitt oder auf „Heute“. Alles andere landet im Projekt „Eingang“.</p>
     <h4>Als App</h4>
     ${isApp() ? '<p class="help-p">✓ Tagwerk läuft als installierte App.</p>' : installHow()}
   </div></div>`;
@@ -808,7 +890,8 @@ async function installArtifact(){
 
 /* ---------- Events ---------- */
 document.addEventListener('click', e => {
-  if (e.target.closest('a[href]')) return;
+  const link = e.target.closest('a[href]');
+  if (link) { if (openMailLink(link.getAttribute('href'))) e.preventDefault(); return; }
   const a = e.target.closest('[data-act]');
   const rowEl = e.target.closest('#app [data-row]');
   if (rowEl && !(S.editing && S.editing === rowEl.dataset.row)) S.focus = rowEl.dataset.row;
@@ -850,6 +933,7 @@ document.addEventListener('click', e => {
     case 'close-ov': closeOv(); return;
     case 'undo': undone(d.id); $('#toast').innerHTML = ''; renderGliding(); return;
     case 'undo-del': undoDelete(); return;
+    case 'undo-add': undoAdd(); return;
     case 'hist-restore': undone(d.id); renderOv(); render(); toast('Wiederhergestellt'); return;
     // Tag planen
     case 'plan': openPlan(); return;
@@ -969,6 +1053,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   if ((e.metaKey || e.ctrlKey) && k === 'z' && lastDeleted && $('#toast [data-act="undo-del"]')) { e.preventDefault(); undoDelete(); return; }
+  if ((e.metaKey || e.ctrlKey) && k === 'z' && lastAdded && $('#toast [data-act="undo-add"]')) { e.preventDefault(); undoAdd(); return; }
   if (e.metaKey || e.ctrlKey) return;
   const go = i => { const r = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (r) { S.focus = r.dataset.row; render(); } };
   const fs = id && find(id);

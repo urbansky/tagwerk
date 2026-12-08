@@ -59,5 +59,18 @@ export function htmlToNotes(html){
   return out.join('\n');
 }
 
+/** Besteht das HTML nur aus Listen, ohne Text davor, dazwischen oder danach? */
+export function isPureList(html){
+  if (!/<li[\s>]/i.test(html || '')) return false;
+  const { body } = new DOMParser().parseFromString(html, 'text/html');
+  body.querySelectorAll('ul,ol,li,style,script').forEach(el => el.remove());
+  return !body.textContent.trim();
+}
+/** Text des Links, den ein Browser beim Ziehen mitgibt */
+export function linkText(html){
+  if (!html) return '';
+  return clean(new DOMParser().parseFromString(html, 'text/html').querySelector('a')?.textContent || '');
+}
+
 /** Lohnt sich die HTML-Variante? (enthält Listen oder Überschriften) */
 export const looksStructured = html => /<(ul|ol|li|h[1-6])[\s>]/i.test(html || '');

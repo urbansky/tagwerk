@@ -45,7 +45,8 @@ export function looksLikeSection(n){
 
 const flattenNote = (ch, d = 0) => ch.map(c => '  '.repeat(d) + '• ' + c.text + (c.children.length ? '\n' + flattenNote(c.children, d + 1) : '')).join('\n');
 const mkLeaf = c => ({ type: 'task', id: nid(), title: c.text, important: c.important, note: flattenNote(c.children), done: false, children: [] });
-const mkTask = n => ({ type: 'task', id: nid(), title: n.text, important: n.important, note: '', done: false, children: n.children.map(mkLeaf) });
+/** Punkt → Aufgabe, Unterpunkte → Unteraufgaben, alles darunter → Notiz */
+export const mkTask = n => ({ type: 'task', id: nid(), title: n.text, important: n.important, note: '', done: false, children: n.children.map(mkLeaf) });
 
 /** Ergebnis von parseNotes → Projekte. `over` erzwingt Abschnitt/Aufgabe pro „Projekt/Punkt“-Index. */
 export function toModel(parsed, over = {}, colorOffset = 0){

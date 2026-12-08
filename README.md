@@ -22,6 +22,7 @@ Tagwerk läuft komplett im Browser. Es gibt keinen Server und keine Konten. Dein
 - **Löschen mit Rückgängig** (⌘Z).
 - **Aufräumen:** Erledigte Aufgaben verschwinden nach 14 Tagen aus den Projekten, im Verlauf bleiben sie.
 - **Import aus der Notizen-App oder Markdown:** Überschriften werden zu Projekten, Punkte zu Aufgaben, eingerückte Punkte zu Unteraufgaben, fett markierte Punkte zu wichtigen Aufgaben. Formatierter Text aus der Zwischenablage wird erkannt, abgehakte Punkte werden übersprungen. Eine Vorschau zeigt vorher, was entsteht. Bestehende Projekte lassen sich ersetzen oder ergänzen.
+- **Aufgaben aus anderen Programmen:** Text, Listen, Links und Mails ins Fenster ziehen, direkt auf ein Projekt, einen Abschnitt oder „Heute“, oder kopieren und mit ⌘V einfügen. Die erste Zeile wird zum Titel, der Rest zur Notiz, eine Liste wird zu mehreren Aufgaben. Ohne Ziel landen sie im Projekt „Eingang“.
 - **Komplett mit der Tastatur bedienbar:** Navigieren (↑ ↓ bzw. J K), Erledigen (Leertaste), Für heute (T), Gestartet (S), Wichtig (I), Bearbeiten (↵), Ein- und Ausrücken (⇥ / ⇧⇥), Verschieben (⌥↑ ↓), Löschen (⌘⌫), Tag planen (P), Verlauf (H). <kbd>?</kbd> zeigt alle Tastenkürzel.
 - **Backup** als JSON exportieren und wieder einspielen.
 
@@ -56,6 +57,7 @@ npm test        # node --test
 | `public/js/state.js` | Zustand, Speicherformat (Schema-Version) und Migrationen |
 | `public/js/model.js` | Datenmodell: Projekte → Abschnitte → Aufgaben → Unteraufgaben |
 | `public/js/parser.js` | Import aus der Notizen-App bzw. Markdown |
+| `public/js/capture.js` | Text, Listen, Links und Mails von außen (Drag & Drop, ⌘V) → Aufgaben |
 | `public/js/day.js` | Tageswechsel, Reste von gestern, fällige wiederkehrende Aufgaben, automatisches „Tag planen“ |
 | `public/js/repeat.js` | Wiederkehrende Aufgaben: Regeln, nächster Termin, Texte |
 | `public/js/store.js` | Speicherung in IndexedDB, Schreibsperre für mehrere Fenster |

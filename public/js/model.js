@@ -59,6 +59,42 @@ export function firstInSection(sid){
   const f = find(sid); const t = newTask(); f.n.collapsed = false; f.n.children.unshift(t); return t.id;
 }
 
+/* ---------- Von außen (Drag & Drop, Einfügen) ---------- */
+export const INBOX = 'Eingang';
+/**
+ * Fügt fertige Aufgaben ein. where: { sid } Abschnitt, { pid } Projekt, { after } hinter dieser Aufgabe, { today } für heute.
+ * Ohne (noch gültiges) Ziel landen sie im Projekt „Eingang“, das bei Bedarf entsteht.
+ * Gibt { ids, created, label } zurück – ids und created braucht removeAdded.
+ */
+export function insertTasks(tasks, where = {}){
+  const ids = tasks.map(t => t.id);
+  let created = null, list, i, p, section;
+  const f = find(where.sid || where.after);
+  if (f && where.sid && f.n.type === 'section') { ({ p } = f); section = f.n; list = section.children; }
+  else if (f && where.after) {
+    const top = f.parent || f.n;   // neben die Aufgabe, nicht zwischen ihre Unteraufgaben
+    ({ p, section } = f); list = section ? section.children : p.items; i = list.indexOf(top) + 1;
+  } else {
+    p = (f && f.p) || S.projects.find(x => x.id === where.pid) || S.projects.find(x => x.name.toLowerCase() === INBOX.toLowerCase());
+    if (!p) { p = newProject(INBOX); created = p.id; }
+    list = p.items;
+  }
+  list.splice(i ?? list.length, 0, ...tasks);
+  p.collapsed = false; if (section) section.collapsed = false;
+  if (where.today) { S.today.push(...tasks.flatMap(leafIds)); S.planned = true; }
+  return { ids, created, label: [p.name, section && section.title].filter(Boolean).join(' › ') };
+}
+/** Nimmt insertTasks zurück, auch das dafür angelegte Projekt, wenn es leer ist */
+export function removeAdded({ ids, created }){
+  for (const id of ids) {
+    const f = find(id); if (!f) continue;
+    f.n.children.forEach(c => { S.today = S.today.filter(x => x !== c.id); });
+    deleteNode(id);
+  }
+  const p = created && S.projects.find(x => x.id === created);
+  if (p && !p.items.length) S.projects.splice(S.projects.indexOf(p), 1);
+}
+
 /* ---------- Gestartet ---------- */
 /** Markiert eine offene Aufgabe als gestartet bzw. nimmt die Markierung wieder weg. Gibt den neuen Stand zurück. */
 export function toggleStarted(id){
