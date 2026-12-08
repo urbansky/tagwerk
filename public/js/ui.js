@@ -5,7 +5,7 @@ import {
   firstInSection, markDone, undone, applyTitle, indent, outdent, moveItem, reorder, deleteNode,
   removeWithUndo, restoreDeleted, lastDeleted, newTask, renameProject,
   isResting, leafIds, canRestore, setRepeat, setDue, skipOccurrence, toggleStarted, todayOrder,
-  insertTasks, removeAdded, INBOX
+  insertTasks, removeAdded, INBOX, moveToList, undoMoveToList
 } from './model.js';
 import { parseNotes, looksLikeSection, toModel } from './parser.js';
 import { htmlToNotes, looksStructured } from './htmlimport.js';
@@ -300,7 +300,6 @@ function afterRender(){
   S.flash.clear(); S.pulse = null; S.celebrate = false; S.opening = null;
   const tl = $('#todayList'); if (tl) sortable(tl, '.row', 'today', ids => { S.today = ids; render(); });
   const pl = $('#projects'); if (pl) sortable(pl, '.project', 'project', ids => { S.projects = ids.map(id => S.projects.find(p => p.id === id)); render(); });
-  document.querySelectorAll('#app [data-list]').forEach(c => sortable(c, '.item', 'item', ids => reorderList(c.dataset.list, ids)));
   const inp = $('#app input.edit');
   if (inp) { inp.focus(); const l = inp.value.length - (inp.dataset.sec && inp.value.endsWith(':') ? 1 : 0); inp.setSelectionRange(l, l); }
   else if (S.focus) { const el = document.querySelector(`[data-row="${S.focus}"]`); if (el) el.scrollIntoView({ block: 'nearest' }); }
@@ -308,15 +307,38 @@ function afterRender(){
 
 /* ---------- Drag & Drop ---------- */
 let noClickUntil = 0;
+/** Setzt dragEl in der Liste an die Stelle, die zur Höhe y passt */
+function placeIn(container, sel, dragEl, y){
+  const els = [...container.children].filter(c => c !== dragEl && c.matches(sel));
+  const after = els.find(el => { const b = el.getBoundingClientRect(); return y < b.top + b.height / 2; });
+  if (after) { if (after.previousElementSibling !== dragEl) container.insertBefore(dragEl, after); }
+  else if (els.length) { const last = els[els.length - 1]; if (last.nextElementSibling !== dragEl) last.after(dragEl); }
+  else if (dragEl.parentElement !== container) container.append(dragEl);
+}
+/** Finger und Stift: HTML5-Drag-and-Drop gibt es dort nicht – mit Pointer Events nachgebaut. end(false) heißt abgebrochen. */
+function touchDrag(e, place, end){
+  let x = e.clientX, y = e.clientY, raf = 0;
+  const scroll = () => {   // am oberen bzw. unteren Rand mitscrollen
+    const edge = 70, v = y < edge ? -(edge - y) / 4 : y > innerHeight - edge ? (y - innerHeight + edge) / 4 : 0;
+    if (v) { scrollBy(0, v); place(x, y); }
+    raf = requestAnimationFrame(scroll);
+  };
+  raf = requestAnimationFrame(scroll);
+  const move = ev => { if (ev.pointerId === e.pointerId) { x = ev.clientX; y = Math.max(0, Math.min(innerHeight, ev.clientY)); place(x, y); } };
+  const up = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    cancelAnimationFrame(raf);
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+    noClickUntil = Date.now() + 400;   // der Tipp auf den Griff soll nicht noch Projekt auf-/zuklappen
+    end(ev.type === 'pointerup');
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+}
+/** Sortieren innerhalb einer Liste (Heute, Projekte, Tag planen) */
 function sortable(container, sel, kind, onOrder){
   let dragEl = null;
   const items = () => [...container.children].filter(c => c.matches(sel));
-  const place = y => {
-    const els = items().filter(c => c !== dragEl);
-    const after = els.find(el => { const b = el.getBoundingClientRect(); return y < b.top + b.height / 2; });
-    if (after) { if (after.previousElementSibling !== dragEl) container.insertBefore(dragEl, after); }
-    else if (els.length) { const last = els[els.length - 1]; if (last.nextElementSibling !== dragEl) last.after(dragEl); }
-  };
+  const place = y => placeIn(container, sel, dragEl, y);
   const finish = () => {
     if (!dragEl) return; dragEl.classList.remove('dragging'); dragEl.draggable = false; dragEl = null;
     onOrder(items().map(c => c.dataset.id));
@@ -333,34 +355,96 @@ function sortable(container, sel, kind, onOrder){
   });
   container.addEventListener('dragover', e => { if (dragEl) { e.preventDefault(); place(e.clientY); } });
   container.addEventListener('dragend', finish);
-  // Finger und Stift: HTML5-Drag-and-Drop gibt es dort nicht – mit Pointer Events nachgebaut
   container.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' || dragEl) return;
     const h = e.target.closest('.handle'); if (!h || h.dataset.h !== kind) return;
     const it = h.closest(sel); if (!it || it.parentElement !== container) return;
     e.preventDefault();
     dragEl = it; it.classList.add('dragging');
-    let y = e.clientY, raf = 0;
-    const scroll = () => {   // am oberen bzw. unteren Rand mitscrollen
-      const edge = 70, v = y < edge ? -(edge - y) / 4 : y > innerHeight - edge ? (y - innerHeight + edge) / 4 : 0;
-      if (v) { scrollBy(0, v); place(y); }
-      raf = requestAnimationFrame(scroll);
-    };
-    raf = requestAnimationFrame(scroll);
-    const move = ev => { if (ev.pointerId === e.pointerId) { y = Math.max(0, Math.min(innerHeight, ev.clientY)); place(y); } };
-    const up = ev => {
-      if (ev.pointerId !== e.pointerId) return;
-      cancelAnimationFrame(raf);
-      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-      noClickUntil = Date.now() + 400;   // der Tipp auf den Griff soll nicht noch Projekt auf-/zuklappen
-      finish();
-    };
-    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    touchDrag(e, (_, y) => place(y), finish);
   });
 }
+
+/* Aufgaben und Abschnitte in den Projekten: sortieren und in andere Projekte bzw. Abschnitte ziehen */
+let drag = null;        // { el, from, into, dropped } – into: zugeklapptes Ziel, in dem die Zeile nicht sichtbar wird
+let lastMoved = null;
+const itemOf = e => { const h = e.target.closest?.('.handle'); return h?.dataset.h === 'item' ? h.closest('.item') : null; };
+/** Unteraufgaben bleiben bei ihrer Aufgabe, Abschnitte gibt es nur direkt im Projekt */
+function accepts(list, el){
+  if (el.matches('.sub')) return list.dataset.list === drag.from;
+  return !list.matches('.subs') && !(el.matches('.section') && list.matches('.s-body'));
+}
+function dragTo(target, y){
+  const { el } = drag;
+  drag.into = null; showDrop(null);
+  if (el.contains(target)) target = el.parentElement;
+  const project = target?.closest?.('.project'); if (!project) return;
+  const into = box => {
+    drag.into = box.dataset.id;
+    showDrop({ box, label: box.matches('.project') ? S.projects.find(p => p.id === box.dataset.id)?.name : find(box.dataset.id)?.n.title || 'Abschnitt' }, 'Verschieben nach');
+  };
+  if (!el.matches('.sub')) {
+    if (project.matches('.collapsed')) { into(project); return; }
+    // Abschnittskopf: obere Hälfte = davor einordnen, untere Hälfte = in den Abschnitt
+    const head = !el.matches('.section') && target.closest('.s-head'), b = head && head.getBoundingClientRect();
+    if (b && y > b.top + b.height / 2) {
+      const sec = head.closest('.section');
+      if (sec.matches('.collapsed')) into(sec); else placeIn(sec.querySelector('.s-body'), '.item', el, y);
+      return;
+    }
+  }
+  let list = target.closest('[data-list]') || project.querySelector('[data-list]');
+  while (list && !accepts(list, el)) list = list.parentElement.closest('[data-list]');
+  if (list) placeIn(list, '.item', el, y);
+}
+/** Übernimmt, was zu sehen ist. Abgebrochen (Esc, außerhalb des Fensters): alles zurück auf Anfang. */
+function endDrag(ok){
+  const d = drag; drag = null; showDrop(null);
+  if (!d) return;
+  d.el.classList.remove('dragging'); d.el.draggable = false;
+  if (ok && d.el.isConnected) {
+    const id = d.el.dataset.id, list = d.el.parentElement, to = d.into || list.dataset.list;
+    const ids = d.into ? null : [...list.children].map(c => c.dataset.id);
+    if (to !== d.from) {
+      lastMoved = moveToList(id, to, ids);
+      if (lastMoved) {
+        const { n } = find(id), t = n.title || (n.type === 'section' ? 'Abschnitt' : 'Neue Aufgabe');
+        S.flash.add(id); S.focus = d.into ? null : 'p:' + id;
+        toast(`„${esc(t.slice(0, 40))}${t.length > 40 ? '…' : ''}“ <span style="opacity:.6">– verschoben nach ${esc(lastMoved.label)}</span>`, id, 'undo-move');
+      }
+    } else if (ids) reorder(to, ids);
+  }
+  render();
+}
+function undoMove(){
+  if (lastMoved && undoMoveToList(lastMoved)) { S.flash.add(lastMoved.id); S.focus = 'p:' + lastMoved.id; }
+  lastMoved = null; $('#toast').innerHTML = ''; render();
+}
+document.addEventListener('mousedown', e => { drag = null; const it = itemOf(e); if (it) it.draggable = true; });
+document.addEventListener('dragstart', e => {
+  const it = e.target.closest?.('#projects .item');
+  if (!it || it !== e.target || !it.draggable) return;
+  drag = { el: it, from: it.parentElement.dataset.list };
+  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', '');
+  requestAnimationFrame(() => it.classList.add('dragging'));
+});
+document.addEventListener('dragover', e => {
+  if (!drag || !ownDrag) return;
+  if (!drag.el.isConnected) { drag = null; showDrop(null); return; }   // zwischendurch neu gezeichnet
+  e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+  dragTo(e.target, e.clientY);
+});
+document.addEventListener('drop', e => { if (drag && ownDrag) { e.preventDefault(); drag.dropped = true; } });
+document.addEventListener('dragend', () => { if (drag) endDrag(drag.dropped); });
+document.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' || drag) return;
+  const it = itemOf(e); if (!it) return;
+  e.preventDefault();
+  drag = { el: it, from: it.parentElement.dataset.list }; it.classList.add('dragging');
+  touchDrag(e, (x, y) => { if (drag?.el.isConnected) dragTo(document.elementFromPoint(x, y), y); }, endDrag);
+});
 document.addEventListener('mouseup', () => document.querySelectorAll('[draggable="true"]').forEach(el => { if (!el.classList.contains('dragging')) el.draggable = false; }));
 document.addEventListener('click', e => { if (Date.now() < noClickUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
-function reorderList(listId, ids){ reorder(listId, ids); render(); }
 
 /* ---------- Von außen: Drag & Drop und ⌘V ---------- */
 let lastAdded = null;
@@ -401,15 +485,15 @@ function dropTarget(el){
   return { box, where: { pid: id }, label: S.projects.find(p => p.id === id)?.name || '' };
 }
 let ownDrag = false, dropT;   // ownDrag: in Tagwerk selbst begonnen (Sortieren, eigene Links)
-function showDrop(t){
+function showDrop(t, verb = 'Neue Aufgabe in'){
   clearTimeout(dropT);
   document.querySelectorAll('.drop').forEach(el => { if (el !== t?.box) el.classList.remove('drop'); });
   let hint = $('#dropHint');
   if (!t) { hint?.remove(); return; }
   t.box?.classList.add('drop');
   if (!hint) { hint = document.createElement('div'); hint.id = 'dropHint'; document.body.appendChild(hint); }
-  hint.textContent = `Neue Aufgabe in „${t.label}“`;
-  dropT = setTimeout(showDrop, 700);   // abgebrochenes Ziehen meldet nicht jeder Browser
+  hint.textContent = `${verb} „${t.label}“`;
+  if (!drag) dropT = setTimeout(showDrop, 700);   // abgebrochenes Ziehen von außen meldet nicht jeder Browser
 }
 document.addEventListener('dragstart', () => { ownDrag = true; }, true);
 for (const ev of ['dragend', 'mousemove', 'mousedown']) document.addEventListener(ev, () => { ownDrag = false; }, true);
@@ -934,6 +1018,7 @@ document.addEventListener('click', e => {
     case 'undo': undone(d.id); $('#toast').innerHTML = ''; renderGliding(); return;
     case 'undo-del': undoDelete(); return;
     case 'undo-add': undoAdd(); return;
+    case 'undo-move': undoMove(); return;
     case 'hist-restore': undone(d.id); renderOv(); render(); toast('Wiederhergestellt'); return;
     // Tag planen
     case 'plan': openPlan(); return;
@@ -1054,6 +1139,7 @@ document.addEventListener('keydown', e => {
   }
   if ((e.metaKey || e.ctrlKey) && k === 'z' && lastDeleted && $('#toast [data-act="undo-del"]')) { e.preventDefault(); undoDelete(); return; }
   if ((e.metaKey || e.ctrlKey) && k === 'z' && lastAdded && $('#toast [data-act="undo-add"]')) { e.preventDefault(); undoAdd(); return; }
+  if ((e.metaKey || e.ctrlKey) && k === 'z' && lastMoved && $('#toast [data-act="undo-move"]')) { e.preventDefault(); undoMove(); return; }
   if (e.metaKey || e.ctrlKey) return;
   const go = i => { const r = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (r) { S.focus = r.dataset.row; render(); } };
   const fs = id && find(id);

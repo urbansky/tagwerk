@@ -264,6 +264,27 @@ export function reorder(listId, ids){
   const rest = arr.filter(n => !ids.includes(n.id));
   arr.splice(0, arr.length, ...ids.map(i => map.get(i)).filter(Boolean), ...rest);
 }
+/**
+ * Verschiebt eine Aufgabe oder einen Abschnitt in ein anderes Projekt bzw. einen Abschnitt.
+ * ids: gewünschte Reihenfolge dort, ohne Angabe ans Ende. Gibt { id, from, i, label } für undoMoveToList zurück oder null.
+ */
+export function moveToList(id, listId, ids = null){
+  const f = find(id), sec = find(listId), p = sec ? sec.p : S.projects.find(x => x.id === listId);
+  if (!f || !p || (sec && (sec.n.type !== 'section' || f.n.type === 'section'))) return null;
+  const from = (f.parent || (f.n.type === 'section' ? null : f.section) || f.p).id, i = f.list.indexOf(f.n);
+  f.list.splice(i, 1);
+  getList(listId).push(f.n);
+  if (ids) reorder(listId, ids);
+  return { id, from, i, label: [p.name, sec && sec.n.title].filter(Boolean).join(' › ') };
+}
+/** Legt die Aufgabe zurück an ihren alten Platz. false, wenn es sie oder die alte Liste nicht mehr gibt. */
+export function undoMoveToList({ id, from, i }){
+  const f = find(id), list = getList(from);
+  if (!f || !list) return false;
+  f.list.splice(f.list.indexOf(f.n), 1);
+  list.splice(Math.min(i, list.length), 0, f.n);
+  return true;
+}
 
 /* ---------- Löschen mit Rückgängig ---------- */
 export function deleteNode(id){
