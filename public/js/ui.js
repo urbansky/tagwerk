@@ -117,7 +117,7 @@ function storageBanner(){
     ? `<div class="banner warn">${I.folder}<div><b>Tagwerk braucht Zugriff auf deine Dateien, um im Speicherordner zu speichern.</b> Die App fragt nach jeder neuen Version erneut. Bis dahin wird nur in der App gespeichert.</div><button class="btn sm primary" data-act="fs-renew">Zugriff erlauben</button></div>`
     : `<div class="banner warn">${I.folder}<div><b>Tagwerk darf gerade nicht in deinen Ordner „${esc(fs.name)}“ schreiben.</b> Der Browser fragt nach einem Neustart manchmal erneut. Bis dahin wird nur im Browser gespeichert.</div><button class="btn sm primary" data-act="fs-renew">Zugriff erneuern</button></div>`;
   if (fs.state === 'error') return `<div class="banner err">${I.folder}<div><b>Speichern im Ordner klappt gerade nicht.</b> ${esc(fs.error || '')}</div><button class="btn sm" data-act="storage">Speicherort …</button></div>`;
-  if (fs.state === 'none' && S.projects.length) return `<div class="banner warn">${I.folder}<div><b>Deine Aufgaben liegen bisher nur in diesem Browser.</b> Wähle einen Ordner (z. B. in iCloud Drive) – Tagwerk speichert dort automatisch mit täglichen Sicherungen.</div><button class="btn sm primary" data-act="fs-choose">Ordner wählen</button></div>`;
+  if (fs.state === 'none' && S.projects.length) return `<div class="banner warn">${I.folder}<div><b>Deine Aufgaben liegen bisher nur in diesem Browser.</b> Wähle einen Ordner (z. B. in iCloud Drive) – Tagwerk speichert dort automatisch und legt laufend Sicherungen an.</div><button class="btn sm primary" data-act="fs-choose">Ordner wählen</button></div>`;
   return '';
 }
 function renderStorage(){
@@ -126,7 +126,7 @@ function renderStorage(){
   let body;
   if (s === 'unsupported' && host.artifact) body = `<p>Hier im Artifact kann Tagwerk nicht in einen Ordner schreiben. Installiere es als App: Menü <b>⋯ → Als App installieren</b>. Die App speichert dann automatisch in einem Ordner deiner Wahl.</p><p class="muted">Bis dahin liegen deine Daten nur hier. Sichere sie regelmäßig über <b>Backup exportieren</b>.</p>`;
   else if (s === 'unsupported') body = `<p>Dieser Browser kann keine Dateien in einen Ordner schreiben. Das geht nur in Chrome, Edge, Brave oder Arc.</p><p class="muted">Deine Daten liegen in diesem Browser. Sichere sie regelmäßig über <b>Backup exportieren</b>.</p>`;
-  else if (s === 'none') body = `<p>Deine Aufgaben liegen bisher nur in diesem Browser. Wenn du einen Ordner wählst, schreibt Tagwerk jede Änderung automatisch in <code>tagwerk.json</code> und legt täglich eine Sicherung an.</p>
+  else if (s === 'none') body = `<p>Deine Aufgaben liegen bisher nur in diesem Browser. Wenn du einen Ordner wählst, schreibt Tagwerk jede Änderung automatisch in <code>tagwerk.json</code> und legt laufend Sicherungen an.</p>
       <p class="muted">Tipp: Ein Ordner in iCloud Drive oder Dropbox ist zusätzlich in der Cloud gesichert. Wählst du einen Ordner, in dem schon eine <code>tagwerk.json</code> liegt, wird sie übernommen.</p>
       <button class="btn primary" data-act="fs-choose">${I.folder} Ordner wählen …</button>`;
   else if (s === 'needs-permission' && isDesktopApp() && !fs.dir) body = `<p>Damit Tagwerk in einen Ordner schreiben kann, braucht die App Zugriff auf deine Dateien. Die Claude-App fragt danach einmal pro Version.</p>
@@ -134,12 +134,12 @@ function renderStorage(){
   else body = `${row('Ordner', esc(fs.path || fs.name || '–'))}
       ${row('Status', s === 'ok' ? (fs.conflict ? '⚠︎ Konflikt' : '✓ Speichert automatisch') : s === 'needs-permission' ? '⚠︎ Zugriff erneuern' : '⚠︎ Fehler')}
       ${row('Zuletzt in Datei geschrieben', fs.lastWrite ? when(fs.lastWrite) : '–')}
-      ${row('Tägliche Sicherungen', fs.backups != null ? `${fs.backups} (die letzten 30 bleiben)` : 'im Unterordner „backups“')}
+      ${row('Sicherungen', fs.backups != null ? `${fs.backups} im Unterordner „backups“` : 'im Unterordner „backups“')}
       ${fs.error ? `<p style="color:var(--danger)">${esc(fs.error)}</p>` : ''}
       <div class="st-acts">${s === 'needs-permission' ? `<button class="btn primary" data-act="fs-renew">Zugriff erneuern</button>` : ''}
         <button class="btn" data-act="fs-choose">Anderen Ordner wählen …</button>
         <button class="btn danger" data-act="fs-forget">Ordner nicht mehr verwenden</button></div>
-      <p class="muted small">Im Ordner: <code>tagwerk.json</code> (immer der aktuelle Stand) und <code>backups/</code> mit dem Stand zu Beginn jedes Tages.</p>`;
+      <p class="muted small">Im Ordner: <code>tagwerk.json</code> (immer der aktuelle Stand) und <code>backups/</code> mit früheren Ständen: vor dem Speichern höchstens alle 20 Minuten einer, nach 24 Stunden bleibt der letzte jedes Tages (30 Tage).</p>`;
   return `<div class="scrim" data-act="close-ov"></div><aside class="drawer" aria-label="Speicherort">
     <div class="d-head"><h2>${I.folder} Speicherort</h2><span class="spacer"></span><button class="ibtn" data-act="close-ov">${I.x}</button></div>
     <div class="d-body storage">${body}
@@ -219,7 +219,7 @@ function renderToday(){
 }
 function titleHTML(n, key){
   if (S.editing === key) return `<input class="edit" data-edit="${key}" value="${esc(n.title)}" placeholder="Neue Aufgabe">`;
-  return `${n.important ? `<span class="star">${I.star}</span>` : ''}<span class="t">${n.title ? fmtTitle(n.title) : '<span class="ph">Neue Aufgabe</span>'}</span>`;
+  return `${n.important ? `<span class="star">${I.star}</span>` : ''}<span class="t">${n.title ? fmtTitle(n.title) : '<span class="ph">Neue Aufgabe</span>'}</span>${startedChip(n)}`;
 }
 const isStarted = n => !!n.started && !n.done;
 const startedChip = n => isStarted(n) ? `<span class="chip started" title="Gestartet (S)">${I.play} Gestartet</span>` : '';
@@ -232,7 +232,7 @@ function todayRow(id){
     <span class="handle" data-h="today">${I.grip}</span>
     <button class="check" data-act="toggle" data-id="${id}" title="Erledigt (Leertaste)">${I.check}</button>
     <div class="title" data-act="edit" data-key="${key}">${titleHTML(n, key)}
-      <div class="meta">${startedChip(n)}<span class="ctx">${esc(path(f).join(' › '))}</span>${n.repeat ? `<span class="rep-ic" title="${esc(describe(n.repeat, n.due))}">${I.rep}</span>` : ''}${n.note ? `<span class="note-prev">${I.note}Notiz</span>` : ''}</div></div>
+      <div class="meta"><span class="ctx">${esc(path(f).join(' › '))}</span>${n.repeat ? `<span class="rep-ic" title="${esc(describe(n.repeat, n.due))}">${I.rep}</span>` : ''}${n.note ? `<span class="note-prev">${I.note}Notiz</span>` : ''}</div></div>
     <div class="acts"><button class="ibtn" data-act="detail" data-id="${id}" title="Details (O)">${I.info}</button></div>
     ${startBtn(n, id)}
     <button class="ibtn sunbtn on" data-act="today" data-id="${id}" title="Aus Heute entfernen (T)">${I.sunFill}</button>
@@ -283,7 +283,7 @@ function row(n){
   const subDone = n.children.filter(c => c.done).length;
   const noteLine = n.note ? n.note.split('\n')[0].replace(/^•\s*/, '') : '';
   const rest = n.repeat && (n.done || isResting(n));
-  const meta = startedChip(n) + repChip(n) + (n.children.length && !n.done ? `<span class="chip">${subDone}/${n.children.length}</span>` : '') + (noteLine ? `<span class="note-prev">${I.note}${esc(noteLine)}${n.note.includes('\n') ? ' …' : ''}</span>` : '');
+  const meta = repChip(n) + (n.children.length && !n.done ? `<span class="chip">${subDone}/${n.children.length}</span>` : '') + (noteLine ? `<span class="note-prev">${I.note}${esc(noteLine)}${n.note.includes('\n') ? ' …' : ''}</span>` : '');
   return `<div class="row ${n.important ? 'imp' : ''} ${inT ? 'in-today' : ''} ${rest ? 'resting' : ''} ${n.done ? 'done' : ''} ${isStarted(n) ? 'started' : ''} ${S.focus === key ? 'focus' : ''} ${S.flash.has(n.id) ? 'flash' : ''}" data-row="${key}" data-id="${n.id}">
     <span class="handle" data-h="item">${I.grip}</span>
     <button class="check" data-act="toggle" data-id="${n.id}" title="Erledigt (Leertaste)">${I.check}</button>
@@ -873,7 +873,7 @@ function ask({ title, text = '', ok = 'OK', danger = false, input = null }){
 export async function askFolder(current){
   const path = await ask({
     title: 'Speicherordner',
-    text: 'In diesen Ordner schreibt Tagwerk <code>tagwerk.json</code> und jeden Tag eine Sicherung. Liegt dort schon eine <code>tagwerk.json</code>, wird sie übernommen. <span class="muted">„~“ steht für deinen Benutzerordner.</span>',
+    text: 'In diesen Ordner schreibt Tagwerk <code>tagwerk.json</code> und laufend Sicherungen. Liegt dort schon eine <code>tagwerk.json</code>, wird sie übernommen. <span class="muted">„~“ steht für deinen Benutzerordner.</span>',
     ok: 'Ordner verwenden',
     input: { value: current || await suggestFolder(), placeholder: '~/Documents/Tagwerk' },
   });

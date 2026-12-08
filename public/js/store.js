@@ -28,7 +28,8 @@ export async function idbSet(key, val){
 }
 
 /* ---------- Laden & Speichern ---------- */
-let last = null, timer = null;
+// Erst nach dem Laden speichern – sonst landet der leere Startzustand im Speicher (z. B. wenn das Fenster beim Start gleich verdeckt wird)
+let last = null, timer = null, loaded = false;
 const savedHooks = [];
 /** fn(rec) wird nach jedem erfolgreichen Speichern aufgerufen (z. B. für die Datei im Ordner). */
 export const onSaved = fn => savedHooks.push(fn);
@@ -38,9 +39,9 @@ export let current = null;
 /** Lädt den gespeicherten Stand. Gibt false zurück, wenn noch nichts gespeichert ist. */
 export async function load(){
   const rec = await idbGet(KEY);
-  if (!rec) return false;
+  if (!rec) { loaded = true; return false; }
   applyData(migrate(rec));
-  last = JSON.stringify(rec.data); current = rec; status.savedAt = rec.savedAt || null; emit();
+  last = JSON.stringify(rec.data); current = rec; status.savedAt = rec.savedAt || null; loaded = true; emit();
   return true;
 }
 
@@ -49,7 +50,7 @@ export async function adopt(rec){
   applyData(migrate(rec));
   const json = JSON.stringify(rec.data);
   await idbSet(KEY, rec);
-  last = json; current = rec; status.savedAt = rec.savedAt; status.error = null; emit();
+  last = json; current = rec; status.savedAt = rec.savedAt; status.error = null; loaded = true; emit();
 }
 
 /** Nach jeder Änderung aufrufen – speichert gebündelt. */
@@ -60,7 +61,7 @@ export function scheduleSave(){
 
 export async function flush(){
   clearTimeout(timer); timer = null;
-  if (status.readOnly) return;
+  if (status.readOnly || !loaded) return;
   const snap = snapshot(), json = JSON.stringify(snap.data);
   if (json === last) return;
   last = json;

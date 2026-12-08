@@ -1,11 +1,11 @@
-/* Speicherordner: tagwerk.json + tägliche Sicherungen (File System Access API, nur Chromium-Browser) */
+/* Speicherordner: tagwerk.json + laufende Sicherungen (File System Access API, nur Chromium-Browser) */
 import { SCHEMA, migrate } from './state.js';
 import { idbGet, idbSet, current, adopt, onSaved } from './store.js';
 import { dayKey } from './day.js';
-import { decide, backupName, backupsToDelete } from './syncrules.js';
+import { decide, isEmpty, BACKUP_RE, backupName, backupDue, latestBackup, backupsToDelete } from './syncrules.js';
 
 export let supported = 'showDirectoryPicker' in window;
-const FILE = 'tagwerk.json', BACKUPS = 'backups', KEEP = 30;
+const FILE = 'tagwerk.json', BACKUPS = 'backups';
 
 /**
  * state: 'unsupported' | 'none' (kein Ordner gewählt) | 'ok' | 'needs-permission' | 'error'
@@ -51,29 +51,45 @@ function fail(e){
 }
 
 /* ---------- Sicherungen ---------- */
-let backupDay = null;
-/** Beim ersten Schreiben des Tages: bisherigen Stand als backups/tagwerk-JJJJ-MM-TT.json sichern. */
-async function dailyBackup(){
-  const today = dayKey();
-  if (backupDay === today) return;
+let lastBackupAt = null;    // null: beim ersten Schreiben nach dem Start sichern
+/**
+ * Vor dem Überschreiben den bisherigen Stand als backups/tagwerk-JJJJ-MM-TT-HHMM.json sichern –
+ * beim ersten Schreiben nach dem Start, danach höchstens alle 20 Minuten, und nur, wenn er neu ist.
+ */
+async function backupBeforeWrite(){
+  if (!backupDue(lastBackupAt)) return;
   const bdir = await fs.dir.getDirectoryHandle(BACKUPS, { create: true });
-  const name = backupName(today);
-  if ((await readText(bdir, name)) === null) {
-    const prev = await readText(fs.dir, FILE);
-    if (prev) await writeText(bdir, name, prev);
-  }
   const names = []; for await (const [n] of bdir.entries()) names.push(n);
-  for (const n of backupsToDelete(names, KEEP)) await bdir.removeEntry(n);
-  fs.backups = Math.min(names.filter(n => n.startsWith('tagwerk-')).length, KEEP);
-  backupDay = today;
+  const prev = await readText(fs.dir, FILE);
+  const newest = latestBackup(names);
+  if (prev && (!newest || (await readText(bdir, newest)) !== prev)) {
+    let savedAt = null; try { savedAt = JSON.parse(prev).savedAt; } catch { /* unlesbar: nach jetzt benennen */ }
+    const name = backupName(savedAt || Date.now());
+    await writeText(bdir, name, prev);
+    if (!names.includes(name)) names.push(name);
+  }
+  const gone = backupsToDelete(names);
+  for (const n of gone) await bdir.removeEntry(n);
+  fs.backups = names.filter(n => BACKUP_RE.test(n) && !gone.includes(n)).length;
+  lastBackupAt = Date.now();
 }
 
 /* ---------- Schreiben & Abgleichen ---------- */
 let knownModified = null;   // lastModified der Datei nach unserem letzten Lesen/Schreiben
 const fileModified = async () => { try { return (await (await fs.dir.getFileHandle(FILE)).getFile()).lastModified; } catch (e) { if (e.name === 'NotFoundError') return null; throw e; } };
 
+/** Wird die Datei geleert: bisherigen Stand immer extra sichern, auch wenn die letzte Sicherung noch keine 20 Minuten alt ist. */
+async function keepBeforeEmptying(){
+  const prev = await readText(fs.dir, FILE);
+  let old = null; try { old = prev && JSON.parse(prev); } catch { /* unlesbar: nichts zu retten */ }
+  if (!old || isEmpty(old)) return;
+  const bdir = await fs.dir.getDirectoryHandle(BACKUPS, { create: true });
+  await writeText(bdir, `vor-dem-leeren-${stamp()}.json`, prev);
+}
+
 async function writeRec(rec){
-  await dailyBackup();
+  await backupBeforeWrite();
+  if (isEmpty(rec)) await keepBeforeEmptying();
   await writeText(fs.dir, FILE, asText(rec));
   knownModified = await fileModified();
   fs.lastWrite = rec.savedAt;
@@ -179,7 +195,7 @@ export async function chooseFolder(){
     catch (e) { if (e.name === 'AbortError') return false; throw e; }
     await idbSet('dir', h);
   }
-  fs.dir = h; fs.name = h.name; fs.conflict = null; backupDay = null; fs.backups = null;
+  fs.dir = h; fs.name = h.name; fs.conflict = null; lastBackupAt = null; fs.backups = null;
   await idbSet('sync', {});                 // neuer Ordner: noch nichts abgeglichen
   await sync();
   return true;
