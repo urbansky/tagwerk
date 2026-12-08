@@ -537,6 +537,16 @@ function renderGliding(){
     r.addEventListener('transitionend', () => { r.style.transition = ''; }, { once: true });
   });
 }
+/** Nächste offene Aufgabe derselben Liste (sonst die davor) – dorthin springt die Auswahl nach dem Abhaken per Tastatur */
+function nextOpenRow(key){
+  const id = key.slice(2), kids = find(id).n.children.map(c => c.id);
+  const rows = [...document.querySelectorAll('#app .row[data-row]')].filter(r => r.dataset.row[0] === key[0]);
+  const i = rows.findIndex(r => r.dataset.row === key);
+  const open = r => !r.classList.contains('done') && !r.classList.contains('checking') && !kids.includes(r.dataset.id);
+  const r = rows.slice(i + 1).find(open) || rows.slice(0, Math.max(i, 0)).reverse().find(open);
+  return r ? r.dataset.row : null;
+}
+/** Eine erledigte Aufgabe bleibt nicht ausgewählt */
 function toggleDone(id, btn){
   const f = find(id); if (!f) return;
   if (f.n.done) { undone(id); renderGliding(); return; }
@@ -546,6 +556,7 @@ function toggleDone(id, btn){
   if (rowEl && !inToday && !f.n.repeat) { const block = rowEl.closest('.item'); if (block) collapseOut(block); }
   const before = todayCounts();
   setTimeout(() => {
+    if (S.focus && S.focus.slice(2) === id) S.focus = nextOpenRow(S.focus);
     markDone(id);
     const next = f.n.repeat ? ` · ${I.rep} wieder ${esc(onDay(f.n.due))}` : '';
     const after = todayCounts();
@@ -998,7 +1009,7 @@ document.addEventListener('click', e => {
     case 'fs-use-file': fsAction(() => resolveConflict('file')); return;
     case 'fs-use-local': fsAction(() => resolveConflict('local')); return;
     case 'takeover': takeOver(() => render()).then(async () => { rollover(); render(); await fsInit().catch(() => {}); maybePromptPlan(); }); return;
-    case 'toggle': toggleDone(d.id, a); return;
+    case 'toggle': S.focus = null; toggleDone(d.id, a); return;   // Abhaken mit der Maus wählt nichts aus
     case 'today': toggleToday(d.id); return;
     case 'start': toggleStart(d.id); return;
     case 'edit': S.editing = d.key; S.focus = d.key; render(); return;
@@ -1151,7 +1162,7 @@ document.addEventListener('keydown', e => {
   }
   if (k === 'ArrowDown' || k === 'j') { e.preventDefault(); if (e.altKey && key) { moveItem(key, 1); render(); } else go(idx + 1); }
   else if (k === 'ArrowUp' || k === 'k') { e.preventDefault(); if (e.altKey && key) { moveItem(key, -1); render(); } else go(idx < 0 ? 0 : idx - 1); }
-  else if ((k === ' ' || k === 'x') && id) { e.preventDefault(); const btn = document.querySelector(`[data-row="${key}"] .check`); toggleDone(id, btn); }
+  else if ((k === ' ' || k === 'x') && id) { e.preventDefault(); if (e.repeat) return; const btn = document.querySelector(`[data-row="${key}"] .check`); toggleDone(id, btn); }
   else if (k === 't' && id) toggleToday(id);
   else if (k === 's' && id) toggleStart(id);
   else if (k === 'i' && id) { const f = find(id); if (f) { f.n.important = !f.n.important; render(); } }
