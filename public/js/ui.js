@@ -985,6 +985,8 @@ async function installArtifact(){
 
 /* ---------- Events ---------- */
 document.addEventListener('click', e => {
+  // Klick ins offene Eingabefeld: nur den Cursor setzen. Neu zeichnen würde den getippten, noch nicht übernommenen Text verwerfen.
+  if (e.target.closest('#app input.edit')) return;
   const link = e.target.closest('a[href]');
   if (link) { if (openMailLink(link.getAttribute('href'))) e.preventDefault(); return; }
   const a = e.target.closest('[data-act]');
