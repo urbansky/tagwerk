@@ -1013,7 +1013,7 @@ document.addEventListener('click', e => {
     case 'takeover': takeOver(() => render()).then(async () => { rollover(); render(); await fsInit().catch(() => {}); maybePromptPlan(); }); return;
     case 'toggle': S.focus = null; toggleDone(d.id, a); return;   // Abhaken mit der Maus wählt nichts aus
     case 'today': toggleToday(d.id); return;
-    case 'start': toggleStart(d.id); return;
+    case 'start': S.focus = null; toggleStart(d.id); return;   // Starten mit der Maus wählt nichts aus
     case 'edit': S.editing = d.key; S.focus = d.key; render(); return;
     case 'detail': S.ui.detail = d.id; openOv('detail'); return;
     case 'collapse': { const p = S.projects.find(p => p.id === d.id); p.collapsed = !p.collapsed; if (!p.collapsed) S.opening = p.id; render(); return; }
